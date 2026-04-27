@@ -124,7 +124,7 @@
             
             recording = true;
             var workerCount = 4;
-            var width = Math.max(c.width, minGIFWidth);
+            var width = Math.max(__c.width, minGIFWidth);
             if (typeof navigator.hardwareConcurrency !== "undefined")
               workerCount = navigator.hardwareConcurrency;
             encoder = new GIF({
@@ -254,7 +254,11 @@
     setStatsVisibility({{ newDweet }});
 
     var c = document.querySelector("#c");
-        
+    // Private canvas reference for recording. `var c` is exposed as `window.c`
+    // for dweets and may be clobbered by user code (e.g. `c = 8+15*b`); `__c`
+    // is a const in script scope, invisible to `new Function(...)` bodies.
+    const __c = c;
+
     c.width = 1920;
     c.height = 1080;
     var x = c.getContext("2d");
@@ -308,7 +312,7 @@
           gifctx.fillStyle = "white";
           gifctx.fillRect(0, 0, gifCanvas.width, gifCanvas.height);
           
-          gifctx.drawImage(c, 0, 0, gifCanvas.width, gifCanvas.width / c.width * c.height);
+          gifctx.drawImage(__c, 0, 0, gifCanvas.width, gifCanvas.width / __c.width * __c.height);
           
           gifctx.font = "20px sans-serif";
           
