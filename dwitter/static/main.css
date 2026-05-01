@@ -1016,3 +1016,160 @@ form.accounts input[type=submit] {
 .report-button:hover .fa-flag {
   opacity: 1;
 }
+
+.drafts-panel {
+  margin-top: 8px;
+  margin-bottom: 6px;
+  padding-top: 8px;
+  padding-bottom: 6px;
+  border-top: 1px solid #444;
+  border-bottom: 1px solid #444;
+  text-align: left;
+}
+
+.draft-restore-prompt {
+  background: rgba(69, 153, 202, 0.15);
+  border: 1px solid #4599ca;
+  border-radius: 3px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  color: #ddd;
+  font-family: 'Roboto', sans-serif;
+  font-size: 13px;
+}
+
+.draft-link-button {
+  background: transparent;
+  border: 0;
+  color: #4599ca;
+  font-family: 'Roboto', sans-serif;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 0 4px;
+  text-decoration: underline;
+}
+
+.draft-link-button:hover {
+  filter: brightness(1.2);
+}
+
+.drafts-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.draft-save-button {
+  background: #4599ca;
+  color: white;
+  border: 0;
+  padding: 4px 10px;
+  font-family: 'Roboto', sans-serif;
+  font-size: 13px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.draft-save-button:hover {
+  filter: brightness(1.1);
+}
+
+.draft-status {
+  color: #aaa;
+  font-size: 12px;
+  font-family: 'Roboto', sans-serif;
+}
+
+.drafts-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+.drafts-empty {
+  color: #888;
+  font-size: 12px;
+  font-family: 'Roboto', sans-serif;
+  padding: 4px 0;
+}
+
+.draft-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+}
+
+.draft-name {
+  flex: 1;
+  text-align: left;
+  background: transparent;
+  color: white;
+  border: 1px solid transparent;
+  padding: 3px 8px;
+  font-family: 'Roboto', sans-serif;
+  font-size: 13px;
+  cursor: text;
+  border-radius: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.draft-name:hover {
+  border-color: #555;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.draft-name-input {
+  flex: 1;
+  background: white;
+  color: black;
+  border: 1px solid #4599ca;
+  padding: 3px 8px;
+  font-family: 'Roboto', sans-serif;
+  font-size: 13px;
+  border-radius: 3px;
+  outline: none;
+  min-width: 0;
+}
+
+.draft-load {
+  background: transparent;
+  color: #4599ca;
+  border: 1px solid #4599ca;
+  padding: 3px 10px;
+  font-family: 'Roboto', sans-serif;
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: 3px;
+}
+
+.draft-load:hover {
+  background: #4599ca;
+  color: white;
+}
+
+.draft-timestamp {
+  color: #888;
+  font-size: 11px;
+  font-family: 'Roboto', sans-serif;
+  white-space: nowrap;
+}
+
+.draft-delete {
+  background: transparent;
+  color: #888;
+  border: 0;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.draft-delete:hover {
+  color: red;
+}

@@ -34,6 +34,18 @@ x.fillRect(400+i*100+S(t)*300,400,50,200) // draw 50x200 rects</textarea>
       </code>
       </br>
       <div class=error-display></div>
+      <div class=drafts-panel>
+        <div id=draft-restore-prompt class=draft-restore-prompt style="display:none">
+          Unsaved draft from <span class=draft-restore-time></span>
+          <button type=button id=draft-restore-button class=draft-link-button>Restore</button>
+          <button type=button id=draft-discard-button class=draft-link-button>Discard</button>
+        </div>
+        <div class=drafts-controls>
+          <button type=button id=draft-save-button class=draft-save-button>Save as draft</button>
+          <span id=draft-status class=draft-status></span>
+        </div>
+        <ul id=drafts-list class=drafts-list></ul>
+      </div>
       <div class=dweet-changed>
       {% if request.user.is_authenticated %}
         <div class=post-dweet-div>
