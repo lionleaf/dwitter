@@ -182,6 +182,11 @@ class Api2DweetAndCommentGetTestCase(Api2BaseTestCase):
         resp = self.get_dweet(2)
         self.assertEquals(resp.status_code, 200)
 
+    def test_get_dweet_not_found(self):
+        for bad_id in ['999999', '-1', 'A=t', 'drawImage', 'with(x)(A=t']:
+            response = self.get_dweet(bad_id)
+            self.assertEqual(response.status_code, 404, bad_id)
+
     def test_get_comments(self):
         # TODO
         return

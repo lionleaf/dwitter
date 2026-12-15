@@ -11,7 +11,7 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.serializers import ValidationError
 from rest_framework.permissions import AllowAny
-from rest_framework.generics import GenericAPIView
+from rest_framework.generics import GenericAPIView, get_object_or_404
 
 from dwitter.webhooks import Webhooks
 from dwitter.models import Comment, Dweet
@@ -82,8 +82,9 @@ class DweetViewSet(mixins.RetrieveModelMixin,
     serializer_class = DweetSerializer
 
     def retrieve(self, request, pk):
-        # For single dweet view, also include deleted dweets
-        dweet = Dweet.with_deleted.select_related(
+        # For single dweet view, also include deleted dweets.
+        # DRF's get_object_or_404 also turns a non-integer pk into a 404.
+        queryset = Dweet.with_deleted.select_related(
             'author',
             'reply_to',
             'reply_to__author'
@@ -94,7 +95,8 @@ class DweetViewSet(mixins.RetrieveModelMixin,
             awesome_count=Count('likes'),
             has_user_awesomed=Exists(Dweet.objects.filter(
                 id=OuterRef('id'), likes__in=[request.user.id]))
-        ).get(id=pk)
+        )
+        dweet = get_object_or_404(queryset, id=pk)
 
         context = self.get_serializer_context()
         return Response(DweetSerializer(context=context).to_representation(dweet))
