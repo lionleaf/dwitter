@@ -1,3 +1,4 @@
+import datetime
 from dateutil.parser import parse
 from django.contrib.auth.models import User
 
@@ -137,11 +138,12 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         try:
             posted_before = parse(request.query_params.get('posted_before', ''))
         except ValueError:
-            posted_before = timezone.datetime(year=9999, month=12, day=31, tzinfo=timezone.utc)
+            posted_before = datetime.datetime(year=9999, month=12, day=31,
+                                              tzinfo=datetime.timezone.utc)
         try:
             posted_after = parse(request.query_params.get('posted_after', ''))
         except ValueError:
-            posted_after = timezone.datetime(year=1, month=1, day=1, tzinfo=timezone.utc)
+            posted_after = datetime.datetime(year=1, month=1, day=1, tzinfo=datetime.timezone.utc)
 
         username = request.query_params.get('username', None)
         hashtag = request.query_params.get('hashtag', None)

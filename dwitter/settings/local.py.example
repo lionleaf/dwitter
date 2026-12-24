@@ -22,3 +22,15 @@ LOGIN_REDIRECT_URL = BASE_URL
 LOGIN_URL = BASE_URL + '/accounts/login/'
 
 SITE_ID = 1
+
+# To store database backups (`make backup`) in S3 instead of the local
+# `backups` directory, uncomment and fill in:
+# from dwitter.settings.base import STORAGES
+# STORAGES['dbbackup'] = {
+#     'BACKEND': 'storages.backends.s3.S3Storage',
+#     'OPTIONS': {
+#         'access_key': '',
+#         'secret_key': '',
+#         'bucket_name': '',
+#     },
+# }

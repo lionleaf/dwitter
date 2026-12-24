@@ -7,7 +7,7 @@ Dwitter is a social network for building and sharing visual javascript demos lim
 {% block title %}{{ title }}{% endblock %}
 
 {% block head %}
-{% load staticfiles %}
+{% load static %}
 {% load compress %}
 {% load cache %}
 
@@ -73,7 +73,7 @@ Dwitter is a social network for building and sharing visual javascript demos lim
 
 {% block fullcontent %}
 
-{% load staticfiles %}
+{% load static %}
 {% load compress %}
 {% compress js %}
 <script src="{% static "js/scrolling.js" %}"></script>

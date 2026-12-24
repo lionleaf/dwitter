@@ -11,6 +11,7 @@ https://docs.djangoproject.com/en/1.9/ref/settings/
 """
 
 import os
+import sys
 
 # Build paths inside the project like this: os.path.join(BASE_DIR, ...)
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -56,14 +57,38 @@ INSTALLED_APPS = [
     'anymail',
     'compressor',
     'dbbackup',
-    'debug_toolbar',
     'corsheaders',
     'django_hosts',
 
 ]
 
-DBBACKUP_STORAGE = 'django.core.files.storage.FileSystemStorage'
-DBBACKUP_STORAGE_OPTIONS = {'location': 'backups'}
+DEFAULT_AUTO_FIELD = 'django.db.models.AutoField'
+
+# Keep the pre-Django 3.0 default (the default is now 'DENY')
+X_FRAME_OPTIONS = 'SAMEORIGIN'
+
+# Django 4.0+ rejects POSTs whose Origin header doesn't match the request's
+# scheme and host. Behind a TLS-terminating proxy Django sees plain http, so
+# the https origins have to be trusted explicitly.
+CSRF_TRUSTED_ORIGINS = [
+    'https://www.dwitter.net',
+    'https://dwitter.net',
+]
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+    # Used by django-dbbackup (`make backup`). Override in local.py to back up
+    # somewhere else, see local.py.example.
+    'dbbackup': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+        'OPTIONS': {'location': 'backups'},
+    },
+}
 
 REST_FRAMEWORK = {
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
@@ -92,9 +117,14 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'debug_toolbar.middleware.DebugToolbarMiddleware',
     'django_hosts.middleware.HostsResponseMiddleware',
 ]
+
+# The debug toolbar refuses to be installed while running tests
+TESTING = 'test' in sys.argv
+if not TESTING:
+    INSTALLED_APPS.append('debug_toolbar')
+    MIDDLEWARE.insert(-1, 'debug_toolbar.middleware.DebugToolbarMiddleware')
 
 ROOT_URLCONF = 'dwitter.urls'
 
@@ -162,12 +192,10 @@ TIME_ZONE = 'UTC'
 
 USE_I18N = True
 
-USE_L10N = True
-
 USE_TZ = True
 
 CORS_URLS_REGEX = r'^/api(v2beta)?/.*$'
-CORS_ORIGIN_ALLOW_ALL = True
+CORS_ALLOW_ALL_ORIGINS = True
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/1.9/howto/static-files/

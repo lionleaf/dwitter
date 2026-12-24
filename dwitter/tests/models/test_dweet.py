@@ -46,18 +46,18 @@ class DweetTestCase(TestCase):
         dweet2 = Dweet.objects.get(id=2)
         all_users = [repr(u) for u in User.objects.all()]
 
-        self.assertQuerysetEqual(dweet1.likes.all(), [])
-        self.assertQuerysetEqual(dweet2.likes.order_by('id'), all_users)
+        self.assertQuerySetEqual(dweet1.likes.all(), [])
+        self.assertQuerySetEqual(dweet2.likes.order_by('id'), all_users, transform=repr)
 
     def test_default_manager_does_not_include_deleted_dweets(self):
         second_dweet = [repr(Dweet.objects.get(id=2))]
         Dweet.objects.get(id=1).delete()
-        self.assertQuerysetEqual(Dweet.objects.all(), second_dweet)
+        self.assertQuerySetEqual(Dweet.objects.all(), second_dweet, transform=repr)
 
     def test_with_deleted_manager_includes_deleted_dweets(self):
         all_dweets = [repr(d) for d in Dweet.objects.all()]
         Dweet.objects.get(id=1).delete()
-        self.assertQuerysetEqual(Dweet.with_deleted.all(), all_dweets)
+        self.assertQuerySetEqual(Dweet.with_deleted.all(), all_dweets, transform=repr)
 
     def test_dweet_hotness(self):
         dweet1 = Dweet.objects.get(id=1)
