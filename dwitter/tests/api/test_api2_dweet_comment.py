@@ -11,7 +11,7 @@ class Api2BaseTestCase(TransactionTestCase):
     def login(self, username, password):
         response = self.client.post(f'{APIV2_PATH}/api-token-auth/',
                                     {'username': username, 'password': password})
-        self.assertEquals(response.status_code, 200)
+        self.assertEqual(response.status_code, 200)
         token = json.loads(response.content)['token']
         return token
 
@@ -61,32 +61,32 @@ class Api2DweetAndCommentCreateTestCase(Api2BaseTestCase):
 
     def test_post_dweet(self):
         resp = self.post_dweet(self.token1, 'my sweet code', 'best dweet!')
-        self.assertEquals(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 200)
         dweet = json.loads(resp.content)
-        self.assertEquals(dweet['code'], 'my sweet code')
-        self.assertEquals(dweet['comments'][0]['text'], 'best dweet!')
-        self.assertEquals(dweet['author']['id'], self.user1.id)
-        self.assertEquals(dweet['author']['username'], self.user1.username)
+        self.assertEqual(dweet['code'], 'my sweet code')
+        self.assertEqual(dweet['comments'][0]['text'], 'best dweet!')
+        self.assertEqual(dweet['author']['id'], self.user1.id)
+        self.assertEqual(dweet['author']['username'], self.user1.username)
 
         # require login
         resp = self.post_dweet('no token', 'my sweet code', 'best dweet!')
-        self.assertEquals(resp.status_code, 401)
+        self.assertEqual(resp.status_code, 401)
 
     def test_post_comment(self):
         resp = self.post_dweet(self.token1, 'my sweet code', 'best dweet!')
         dweetId = json.loads(resp.content)['id']
 
         resp = self.post_comment(self.token1, dweetId, 'comment!')
-        self.assertEquals(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 200)
         dweet = json.loads(resp.content)
-        self.assertEquals(dweet['comments'][1]['text'], 'comment!')
-        self.assertEquals(dweet['comments'][1]['author']['username'], 'user1')
+        self.assertEqual(dweet['comments'][1]['text'], 'comment!')
+        self.assertEqual(dweet['comments'][1]['author']['username'], 'user1')
 
         resp = self.post_comment(self.token2, dweetId, 'another comment!')
-        self.assertEquals(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 200)
         dweet = json.loads(resp.content)
-        self.assertEquals(dweet['comments'][2]['text'], 'another comment!')
-        self.assertEquals(dweet['comments'][2]['author']['username'], 'user2')
+        self.assertEqual(dweet['comments'][2]['text'], 'another comment!')
+        self.assertEqual(dweet['comments'][2]['author']['username'], 'user2')
 
     def test_set_like(self):
         resp = self.post_dweet(self.token1, 'my sweet code', 'best dweet!')
@@ -94,22 +94,22 @@ class Api2DweetAndCommentCreateTestCase(Api2BaseTestCase):
 
         # Dweets start out self-liked
         dweet = json.loads(resp.content)
-        self.assertEquals(dweet['has_user_awesomed'], True)
-        self.assertEquals(dweet['awesome_count'], 1)
+        self.assertEqual(dweet['has_user_awesomed'], True)
+        self.assertEqual(dweet['awesome_count'], 1)
 
         # unlike
         resp = self.set_like(self.token1, dweet_id, False)
-        self.assertEquals(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 200)
         dweet = json.loads(resp.content)
-        self.assertEquals(dweet['awesome_count'], 0)
-        self.assertEquals(dweet['has_user_awesomed'], False)
+        self.assertEqual(dweet['awesome_count'], 0)
+        self.assertEqual(dweet['has_user_awesomed'], False)
 
         # relike
         resp = self.set_like(self.token1, dweet_id, True)
-        self.assertEquals(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 200)
         dweet = json.loads(resp.content)
-        self.assertEquals(dweet['has_user_awesomed'], True)
-        self.assertEquals(dweet['awesome_count'], 1)
+        self.assertEqual(dweet['has_user_awesomed'], True)
+        self.assertEqual(dweet['awesome_count'], 1)
 
 
 class Api2DweetAndCommentGetTestCase(Api2BaseTestCase):
@@ -142,8 +142,8 @@ class Api2DweetAndCommentGetTestCase(Api2BaseTestCase):
     def test_get_dweets(self):
         resp = self.get_dweets()
         dweets = json.loads(resp.content)
-        self.assertEquals(dweets['count'], 2)
-        self.assertEquals(2, 2)
+        self.assertEqual(dweets['count'], 2)
+        self.assertEqual(2, 2)
 
     def test_get_dweets_by_hashtag(self):
         # TODO
@@ -180,7 +180,7 @@ class Api2DweetAndCommentGetTestCase(Api2BaseTestCase):
     def test_get_dweet(self):
         # TODO
         resp = self.get_dweet(2)
-        self.assertEquals(resp.status_code, 200)
+        self.assertEqual(resp.status_code, 200)
 
     def test_get_dweet_not_found(self):
         for bad_id in ['999999', '-1', 'A=t', 'drawImage', 'with(x)(A=t']:

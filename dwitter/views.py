@@ -16,7 +16,7 @@ class CommentViewSet(viewsets.ModelViewSet):
     queryset = Comment.objects.all()
     queryset = queryset.select_related('author').prefetch_related('reply_to')
     serializer_class = CommentSerializer
-    filter_fields = ('reply_to', 'author')
+    filterset_fields = ('reply_to', 'author')
     permission_classes = (permissions.IsAuthenticatedOrReadOnly,
                           IsAuthorOrReadOnly, )
 
@@ -39,7 +39,7 @@ class DweetViewSet(mixins.RetrieveModelMixin,
     queryset = Dweet.objects.all()
     queryset = queryset.select_related('author')
     queryset = queryset.prefetch_related('likes')
-    filter_class = DweetFilterSet
+    filterset_class = DweetFilterSet
     serializer_class = DweetSerializer
 
 

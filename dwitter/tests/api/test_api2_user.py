@@ -35,10 +35,10 @@ class Api2UserRegistrationTestCase(TransactionTestCase):
 
         # Log in and post a dweet with new user
         response = self.login('user1', 'user1Pass')
-        self.assertEquals(response.status_code, 200)
+        self.assertEqual(response.status_code, 200)
         token = json.loads(response.content)['token']
         response = self.post_dweet(token, 'coooode', 'hello')
-        self.assertEquals(response.status_code, 200)
+        self.assertEqual(response.status_code, 200)
 
     def test_empty(self):
         response = self.register_user('', '', '', '')
@@ -113,10 +113,10 @@ class Api2UserRegistrationTestCase(TransactionTestCase):
 
     def test_change_email(self):
         response = self.register_user('user1', 'user1@example.com', 'user1Pass', 'user1Pass')
-        self.assertEquals(response.status_code, 201)
+        self.assertEqual(response.status_code, 201)
 
         response = self.login('user1', 'user1Pass')
-        self.assertEquals(response.status_code, 200)
+        self.assertEqual(response.status_code, 200)
 
         token = 'token ' + json.loads(response.content)['token']
         response = self.client.post(f'{APIV2_PATH}/users/me/set_email/',
@@ -128,10 +128,10 @@ class Api2UserRegistrationTestCase(TransactionTestCase):
 
     def test_change_password(self):
         response = self.register_user('user1', 'user1@example.com', 'user1Pass', 'user1Pass')
-        self.assertEquals(response.status_code, 201)
+        self.assertEqual(response.status_code, 201)
 
         response = self.login('user1', 'user1Pass')
-        self.assertEquals(response.status_code, 200)
+        self.assertEqual(response.status_code, 200)
 
         token = 'token ' + json.loads(response.content)['token']
 

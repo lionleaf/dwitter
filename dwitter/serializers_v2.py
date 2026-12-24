@@ -40,7 +40,7 @@ class UserSerializer(serializers.ModelSerializer):
             errors['password'] = list(e.messages)
 
         # Any checks here only applies to the registration of new users
-        if(data['username'] == '.' or data['username'] == '..'):
+        if (data['username'] == '.' or data['username'] == '..'):
             # Since . and .. in urls can have special semantics in some cases (up directory)
             # best avoid them in usernames for new users
             errors['username'] = 'Invalid username'

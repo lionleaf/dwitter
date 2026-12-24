@@ -23,7 +23,7 @@
     </script>
     {% endcompress %}
 
-    {% load staticfiles %}
+    {% load static %}
     <link href="https://fonts.googleapis.com/css?family=Roboto:400,400i,700,700i" rel="stylesheet">
     {% compress css %}
     <link rel=stylesheet href='{% static "main.css" %}' >
@@ -101,7 +101,10 @@
               <li><a href="{% url 'user_settings' url_username=request.user.username %}"> Settings </a></li>
               <li><a href="#" onclick="switchTheme();return false;">Next theme</a></li>
               <li><a href="{% url 'password_change' %}"> Change password </a></li>
-              <li><a href="{% url 'auth_logout' %}"> Log out </a></li>
+              <li>
+                <form id="logout-form" method="post" action="{% url 'auth_logout' %}" style="display:none">{% csrf_token %}</form>
+                <a href="#" onclick="document.getElementById('logout-form').submit();return false;"> Log out </a>
+              </li>
             </div>
           </ul>
           {% else %}

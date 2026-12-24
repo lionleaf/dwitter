@@ -5,7 +5,7 @@ import requests
 class Webhooks:
     @staticmethod
     def send_discord_message(message):
-        if(not hasattr(settings, 'DISCORD_WEBHOOK')):
+        if (not hasattr(settings, 'DISCORD_WEBHOOK')):
             return  # No discord webhook set up
 
         post_data = {'content': message}
@@ -27,7 +27,7 @@ class Webhooks:
 
     @staticmethod
     def send_mod_chat_message(message):
-        if(not hasattr(settings, 'DISCORD_MOD_CHAT_WEBHOOK')):
+        if (not hasattr(settings, 'DISCORD_MOD_CHAT_WEBHOOK')):
             return False  # No discord webhook set up
 
         try:

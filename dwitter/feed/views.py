@@ -11,6 +11,7 @@ from dwitter.utils import length_of_code
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
+from datetime import timedelta
 from functools import wraps
 from django.contrib import messages
 from django.utils.safestring import mark_safe
@@ -92,7 +93,7 @@ class HotDweetFeed(AllDweetFeed):
 
 class TopDweetFeedBase(DweetFeed):
     def get_dweet_list(self):
-        date_cutoff = timezone.now() - timezone.timedelta(days=self.days)
+        date_cutoff = timezone.now() - timedelta(days=self.days)
         return Dweet.objects.filter(posted__gte=date_cutoff).annotate(num_likes=Count('likes'))
 
     def get_context_data(self, **kwargs):
@@ -331,7 +332,7 @@ def dweet(request):
 
     code = request.POST['code']
 
-    if(length_of_code(code) > 140):
+    if (length_of_code(code) > 140):
         return HttpResponseBadRequest("Dweet code too long! Code: " + code)
 
     d = Dweet(code=code,
@@ -362,7 +363,7 @@ def dweet_reply(request, dweet_id):
 
     code = request.POST['code']
 
-    if(length_of_code(code) > 140):
+    if (length_of_code(code) > 140):
         return HttpResponseBadRequest("Dweet code too long! Code: " + code)
 
     reply_to = get_object_or_404(Dweet, id=dweet_id)
@@ -393,7 +394,7 @@ def dweet_reply(request, dweet_id):
 @require_POST
 def dweet_delete(request, dweet_id):
     dweet = get_object_or_404(Dweet, id=dweet_id)
-    if(request.user == dweet.author or request.user.is_staff):
+    if (request.user == dweet.author or request.user.is_staff):
         dweet.delete()
         return HttpResponseRedirect(reverse('root'))
 
@@ -405,7 +406,7 @@ def dweet_delete(request, dweet_id):
 def like(request, dweet_id):
     dweet = get_object_or_404(Dweet, id=dweet_id)
 
-    if(dweet.likes.filter(id=request.user.id).exists()):
+    if (dweet.likes.filter(id=request.user.id).exists()):
         liked = False
         dweet.likes.remove(request.user)
     else:

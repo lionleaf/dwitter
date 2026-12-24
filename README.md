@@ -15,6 +15,7 @@ Inspired by [arkt.is/t/](http://arkt.is/t/Yy53aWR0aD0yZTM7eC5maWxsUmVjdCgxNTAsMT
 
 
 ## Pre-requisites and first-time installation
+* Python 3.10 or newer (required by Django 5.2)
 * Install `npm`
 * `sudo apt install npm`
 *  Get packages needed for server and clone the repository
@@ -33,9 +34,9 @@ Inspired by [arkt.is/t/](http://arkt.is/t/Yy53aWR0aD0yZTM7eC5maWxsUmVjdCgxNTAsMT
 8. Make sure http://dweet.localhost:8000/ returns a django error. May not work in Firefox.
 
 #### **Windows**
-1. Download the latest [python3.7 release]("https://www.python.org/downloads/windows/").
-2. Without installing the setup, extract all the files in the a new directory such as `./python37`
-3. Set up virtual environment using the extracted interpreter: `virtualenv --python ./python37/python.exe venv`
+1. Download the latest [python3.12 release]("https://www.python.org/downloads/windows/").
+2. Without installing the setup, extract all the files in the a new directory such as `./python312`
+3. Set up virtual environment using the extracted interpreter: `virtualenv --python ./python312/python.exe venv`
 4. Activate the venv: `cd venv/Scripts && activate.bat`
 5. Get back in the main directory (`cd ../.. && make`) and use `make` command (install dependencies and set up database)
 6. Continue with the fourth step from **Linux setup**.
