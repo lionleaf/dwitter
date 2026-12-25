@@ -1,8 +1,9 @@
 import datetime
 from dateutil.parser import parse
 from django.contrib.auth.models import User
+from django.core.cache import cache
 
-from django.db.models import Prefetch, Count
+from django.db.models import BooleanField, Prefetch, Count, Value
 from django.db.models.expressions import Exists, OuterRef
 from django.utils import timezone
 
@@ -19,6 +20,9 @@ from dwitter.models import Comment, Dweet
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
 from dwitter.serializers_v2 import SetEmailSerializer, SetPasswordSerializer
 from dwitter.utils import length_of_code
+
+# How long the dweet list is cached for anonymous users, in seconds
+CACHE_TTL = 30
 
 
 class UserViewSet(mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
@@ -131,6 +135,14 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         return self.retrieve(request, d.id)
 
     def list(self, request):
+        # The full path includes the query string, so this varies on all parameters
+        cache_key = 'dweets:list:' + request.get_full_path()
+
+        if not request.user.is_authenticated:
+            cached = cache.get(cache_key)
+            if cached is not None:
+                return Response(cached)
+
         order_by = request.query_params.get('order_by', '-hotness')
         if order_by not in ('hotness', '-hotness', 'posted', '-posted', '-awesome_count', '?'):
             order_by = '-hotness'
@@ -153,15 +165,25 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         if hashtag:
             filters['hashtag__name'] = hashtag
 
-        self.queryset = self.queryset.annotate(
-            has_user_awesomed=Exists(Dweet.objects.filter(
-                id=OuterRef('id'), likes__in=[request.user.id]))
-        )
+        if request.user.is_authenticated:
+            self.queryset = self.queryset.annotate(
+                has_user_awesomed=Exists(Dweet.objects.filter(
+                    id=OuterRef('id'), likes__in=[request.user.id]))
+            )
+        else:
+            self.queryset = self.queryset.annotate(
+                has_user_awesomed=Value(False, output_field=BooleanField())
+            )
 
         self.queryset = self.queryset.order_by(order_by).filter(
             posted__gte=posted_after, posted__lt=posted_before, **filters)
 
-        return super().list(request)
+        response = super().list(request)
+
+        if not request.user.is_authenticated and response.status_code == 200:
+            cache.set(cache_key, response.data, CACHE_TTL)
+
+        return response
 
     def destroy(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
