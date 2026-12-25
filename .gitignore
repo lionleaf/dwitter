@@ -21,3 +21,5 @@ newrelic.ini
 .coverage
 .DS_Store
 .mypy_cache/
+deploy.conf
+.deploy/
