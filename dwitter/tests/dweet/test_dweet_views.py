@@ -1,3 +1,4 @@
+from django.core.cache import cache
 from django.test import TransactionTestCase, Client
 from django.contrib.auth.models import User
 from dwitter.models import Dweet
@@ -12,6 +13,8 @@ def assertResponse(self, response=None, status_code=None, templates=None):
 
 class DweetTestCase(TransactionTestCase):
     def setUp(self):
+        # The dweet views are cached, and cached responses have no templates
+        cache.clear()
         self.client = Client(HTTP_HOST='dweet.localhost:8000')
         self.user = User.objects.create(username="user", password="")
         self.dweet = Dweet.objects.create(id=1,
@@ -39,3 +42,31 @@ class DweetTestCase(TransactionTestCase):
                        response=response,
                        status_code=200,
                        templates=['dweet/dweet.html'])
+
+    def test_dweet_iframe_pages_can_be_framed(self):
+        # These are shown in iframes on www (a different origin), so they
+        # must never send X-Frame-Options
+        for url in ('/id/1', '/blank'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn('X-Frame-Options', response.headers)
+
+
+class FramingTestCase(TransactionTestCase):
+    def setUp(self):
+        self.user = User.objects.create(username="user", password="")
+        self.dweet = Dweet.objects.create(id=1,
+                                          code="dweet code",
+                                          posted=timezone.now(),
+                                          author=self.user)
+
+    def test_embed_page_can_be_framed_by_other_sites(self):
+        response = self.client.get('/e/1')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('X-Frame-Options', response.headers)
+
+    def test_regular_pages_can_only_be_framed_by_same_origin(self):
+        for url in ('/', '/d/1'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.headers['X-Frame-Options'], 'SAMEORIGIN')
