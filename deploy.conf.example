@@ -1,0 +1,32 @@
+# Settings for deploy.sh. Copy to deploy.conf (which is not checked in).
+
+# Command that restarts the app server. It is run from the repository root.
+# The app server must be started from .deploy/venv, a symlink that deploy.sh
+# points at the virtualenv in use, e.g. .deploy/venv/bin/gunicorn
+RESTART_CMD="sudo systemctl restart dwitter"
+
+# URL that must answer with a 2xx/3xx status once the new version is up.
+# A deploy that fails this check is undone automatically.
+HEALTH_URL="https://www.dwitter.net/"
+
+# Python used to build new virtualenvs. Django 5.2 needs 3.10 or newer.
+PYTHON="python3.12"
+
+# Installed into every new virtualenv on top of requirements.txt: the app
+# server, the database driver, anything else production needs.
+EXTRA_PACKAGES="gunicorn"
+
+# The virtualenv in use before the first deploy with this script. The first
+# rollback goes back to it, so leave it alone.
+#LEGACY_VENV="/home/lionleaf/dwitter/venv"
+
+# Run `manage.py collectstatic` on deploy (1) or not (0)
+#COLLECTSTATIC=0
+
+# Tracked files that may have local changes on the server. Anything else
+# that is modified stops the deploy.
+#LOCAL_CHANGES_OK="newrelic.ini"
+
+# Branch to deploy, and how many database backups to keep
+#BRANCH="master"
+#KEEP_BACKUPS=10
