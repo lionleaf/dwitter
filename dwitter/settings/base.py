@@ -203,4 +203,7 @@ CACHES = {
 }
 
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
-SESSION_COOKIE_AGE = 3600 * 24 * 365 * 100 # Keep user logged in until logout is requested (or 100 years, whichever comes first)
+# Sliding window: the session expires 180 days after the user's last visit.
+# SESSION_SAVE_EVERY_REQUEST refreshes the expiry (and the cookie) on every request.
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 180
+SESSION_SAVE_EVERY_REQUEST = True
