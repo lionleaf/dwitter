@@ -49,9 +49,11 @@ def insert_magic_links(text):
         # (?!\S*:)    # lookahead to check aren't any ':' characters there
         # (otherwise it's likely an anchor)
         # \S*#        # skip any of the characters leading up to the '#'
+        # (?<!&)      # but not the '#' of an HTML entity: the text is already
+        #             # escaped, and an apostrophe is &#x27; at this point
         # then do the hashtag grouping that was there before:
         # (?P<hashtag>[_a-zA-Z][_a-zA-Z\d]*)
-        r'(?:^|\s)(?=\S*#)(?!\S*:)\S*#(?P<hashtag>[_a-zA-Z][_a-zA-Z\d]*))',
+        r'(?:^|\s)(?=\S*#)(?!\S*:)\S*(?<!&)#(?P<hashtag>[_a-zA-Z][_a-zA-Z\d]*))',
         hashtag_to_link,
         text
     )
