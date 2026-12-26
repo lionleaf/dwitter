@@ -1,3 +1,4 @@
+{% load hosts %}
 {% load to_gravatar_url %}
 {% load insert_magic_links %}
 {% load insert_code_blocks %}
@@ -6,7 +7,7 @@
     <div class=canvas-iframe-container-wrapper>
       <div class=canvas-iframe-container >
         <iframe class="dweetiframe"
-                src="{% url 'fullscreen_dweet' dweet_id=dweet.id host 'dweet' %}?code={{ dweet.code|urlencode }}"
+                src="{% host_url 'fullscreen_dweet' dweet_id=dweet.id host 'dweet' %}?code={{ dweet.code|urlencode }}"
           sandbox="allow-same-origin allow-scripts allow-downloads" id="{{ dweet.id }}"></iframe>
       </div>
     </div>
