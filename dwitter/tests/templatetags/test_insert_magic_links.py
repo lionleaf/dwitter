@@ -1,4 +1,7 @@
+from django.template.defaultfilters import urlizetrunc
 from django.test import TestCase
+from django.utils.html import escape
+from dwitter.templatetags.insert_code_blocks import insert_code_blocks
 from dwitter.templatetags.insert_magic_links import insert_magic_links
 
 
@@ -216,4 +219,30 @@ class DweetTestCase(TestCase):
             '<a href="/u/jane">u/jane</a>'
             '<a href="/h/yey">#yey</a>',
             insert_magic_links('#awesome u/john remixed #amazing d/123 by /u/jane#yey')
+        )
+
+    # html entities (the text is escaped before the links are inserted)
+
+    def test_insert_magic_links_bypasses_escaped_apostrophe(self):
+        self.assertEqual(
+            'What&#x27;s the size?',
+            insert_magic_links('What&#x27;s the size?')
+        )
+        self.assertEqual(
+            'What&#39;s the size?',
+            insert_magic_links('What&#39;s the size?')
+        )
+
+    def test_insert_magic_links_replaces_hashtag_next_to_escaped_apostrophe(self):
+        self.assertEqual(
+            'it&#x27;s <a href="/h/test">#test</a>&#x27;s',
+            insert_magic_links('it&#x27;s #test&#x27;s')
+        )
+
+    def test_comment_with_apostrophe_is_not_turned_into_a_hashtag(self):
+        # The same steps as the comment template and the API serializer
+        text = "What's the size of `x.y`? #test"
+        self.assertEqual(
+            'What&#x27;s the size of <code>x.y</code>? <a href="/h/test">#test</a>',
+            insert_magic_links(urlizetrunc(insert_code_blocks(escape(text)), 45))
         )
