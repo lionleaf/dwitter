@@ -8,12 +8,16 @@ from django.db.models.expressions import Exists, OuterRef
 from django.utils import timezone
 
 from rest_framework import mixins, viewsets, status
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.authtoken.models import Token
+from rest_framework.authtoken.views import ObtainAuthToken
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.serializers import ValidationError
-from rest_framework.permissions import AllowAny
+from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.generics import GenericAPIView, get_object_or_404
+from rest_framework.views import APIView
 
 from dwitter.webhooks import Webhooks
 from dwitter.models import Comment, Dweet
@@ -159,11 +163,17 @@ class DweetViewSet(mixins.RetrieveModelMixin,
 
         username = request.query_params.get('username', None)
         hashtag = request.query_params.get('hashtag', None)
+        awesomed_by = request.query_params.get('awesomed_by', None)
         filters = {}
         if username:
             filters['author__username'] = username
         if hashtag:
             filters['hashtag__name'] = hashtag
+        if awesomed_by:
+            # A subquery, not a join on likes: a join would also limit awesome_count
+            # to the likes of this one user
+            filters['id__in'] = Dweet.likes.through.objects.filter(
+                user__username=awesomed_by).values('dweet_id')
 
         if request.user.is_authenticated:
             self.queryset = self.queryset.annotate(
@@ -304,3 +314,33 @@ class StatsAPI(GenericAPIView):
             'awesome_count': dweets.aggregate(Count('likes'))['likes__count'],
         }
         return Response(stats)
+
+
+class LoginAPI(ObtainAuthToken):
+    """
+    Exchange a username and password for an API token.
+
+    No authentication classes: the default ones include session authentication, which
+    rejects a POST without a CSRF token from a browser that still has a session cookie
+    from the Django frontend. Logging in must work regardless of that cookie.
+    """
+    authentication_classes = ()
+
+
+class SessionTokenAPI(APIView):
+    """
+    Give a browser that is logged in with a Django session cookie its API token.
+
+    This lets the React frontend take over the login of someone who logged in on the
+    Django frontend, when both are served from the same origin. Only the session cookie
+    is accepted. The response cannot be read from another origin: the CORS headers do
+    not allow credentials.
+    """
+    authentication_classes = (SessionAuthentication,)
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        token, _ = Token.objects.get_or_create(user=request.user)
+        response = Response({'token': token.key})
+        response['Cache-Control'] = 'no-store'
+        return response
