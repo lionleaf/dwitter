@@ -8,7 +8,7 @@ from dwitter.views_v2 import LoginBurstThrottle
 BURST = LoginBurstThrottle().num_requests
 
 
-@override_settings(LOGIN_THROTTLE_ENABLED=True)
+@override_settings(THROTTLE_ENABLED=True)
 class Api2LoginThrottleTestCase(TestCase):
     def setUp(self):
         cache.clear()

@@ -130,9 +130,9 @@ if not TESTING:
     INSTALLED_APPS.append('debug_toolbar')
     MIDDLEWARE.insert(-1, 'debug_toolbar.middleware.DebugToolbarMiddleware')
 
-# Limit login attempts per client address (see LoginThrottle). Off in the tests, which
-# log in many times from one address; the throttle's own tests turn it on.
-LOGIN_THROTTLE_ENABLED = not TESTING
+# Limit logins and searches per client address (see AddressThrottle). Off in the tests,
+# which do many from one address; the throttles' own tests turn it on.
+THROTTLE_ENABLED = not TESTING
 
 ROOT_URLCONF = 'dwitter.urls'
 
