@@ -1,5 +1,5 @@
 import re
-from django.db import models
+from django.db import models, transaction
 from django.utils.functional import cached_property
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User
@@ -22,6 +22,25 @@ def soft_delete_user_dweets(instance, **kwargs):
         dweet.delete()
 
 
+def hotness_of(likes, posted):
+    """
+    Hotness is inspired by the Hackernews ranking algorithm
+    Read more here:
+    https://medium.com/hacking-and-gonzo/how-hacker-news-ranking-algorithm-works-1d9b0cf2c08d
+    """
+    epoch = datetime(2015, 5, 5)  # arbitrary start date before Dwitter existed
+    td = posted.replace(tzinfo=None) - epoch
+    epoch_seconds = td.days * 86400 + td.seconds + (float(td.microseconds) / 1000000)
+
+    order = log(max(likes, 1), 2)
+    # 86400 seconds = 24 hours.
+    # So for every log(2) likes on a dweet, its effective
+    # "posted time" moves 24 forward
+    # In other words, it takes log2(likes) * 24hrs before
+    # a dweet with a single like beat yours
+    return round(order + epoch_seconds/86400, 7)
+
+
 class NotDeletedDweetManager(models.Manager):
     def get_queryset(self):
         base_queryset = super(NotDeletedDweetManager, self).get_queryset()
@@ -35,7 +54,14 @@ class Dweet(models.Model):
                                  related_name="remixes", null=True, blank=True)
 
     likes = models.ManyToManyField(User, related_name="liked", blank=True)
+    # hotness and awesome_count are derived from the likes. They are stored so that
+    # lists can be ordered by them with an index, set again whenever the likes of the
+    # dweet change (see update_like_totals), and repaired by the recount_awesomes
+    # command where a change went past that, such as a deleted user.
     hotness = models.FloatField(default=1.0, db_index=True)
+    # The database default lets code from before this field keep inserting dweets,
+    # which a rollback of the code without the migration relies on
+    awesome_count = models.IntegerField(default=0, db_default=0)
     deleted = models.BooleanField(default=False)
 
     author = models.ForeignKey(User, on_delete=models.SET(get_sentinel_user),
@@ -46,6 +72,9 @@ class Dweet(models.Model):
 
     class Meta:
         ordering = ('-posted',)
+        indexes = [
+            models.Index(fields=['-awesome_count', '-id'], name='dweet_awesome_idx'),
+        ]
 
     def delete(self):
         self.deleted = True
@@ -79,34 +108,29 @@ class Dweet(models.Model):
         return 'd/' + str(self.id) + ' (' + self.author.username + ')'
 
     def calculate_hotness(self, is_new):
-        """
-        Hotness is inspired by the Hackernews ranking algorithm
-        Read more here:
-        https://medium.com/hacking-and-gonzo/how-hacker-news-ranking-algorithm-works-1d9b0cf2c08d
-        """
-        def epoch_seconds(date):
-            epoch = datetime(2015, 5, 5)  # arbitrary start date before Dwitter existed
-            naive = date.replace(tzinfo=None)
-            td = naive - epoch
-            return td.days * 86400 + td.seconds + (float(td.microseconds) / 1000000)
+        self.awesome_count = 0 if is_new else self.likes.count()
+        self.hotness = hotness_of(self.awesome_count, self.posted)
 
-        likes = 1
-        if not is_new:
-            likes = max(self.likes.count(), 1)
+    def update_like_totals(self):
+        """
+        Count the likes again and store the count and the hotness.
 
-        order = log(likes, 2)
-        # 86400 seconds = 24 hours.
-        # So for every log(2) likes on a dweet, its effective
-        # "posted time" moves 24 forward
-        # In other words, it takes log2(likes) * 24hrs before
-        # a dweet with a single like beat yours
-        self.hotness = round(order + epoch_seconds(self.posted)/86400, 7)
+        The row is locked first. Without the lock, two likes at the same moment each
+        count before the other is committed, and the one that saves last stores a
+        count that is one short. Only the two derived fields are written, so that
+        this cannot undo a change someone else made to the dweet meanwhile.
+        """
+        with transaction.atomic():
+            # no_key: adding a like holds a key-share lock on the dweet, which a
+            # plain FOR UPDATE of two simultaneous likes would deadlock on
+            Dweet.with_deleted.select_for_update(no_key=True).only('id').get(pk=self.pk)
+            self.save(update_fields=['awesome_count', 'hotness'])
 
 
 @receiver(m2m_changed, sender=Dweet.likes.through, dispatch_uid="recalculate_hotness")
 def recalc_hotness(sender, instance, action, **kwargs):
     if action in ("post_add", "post_remove", "post_clear"):
-        instance.save()  # Trigger save on m2m_change forces calculate_hotness again
+        instance.update_like_totals()
 
 
 class Comment(models.Model):

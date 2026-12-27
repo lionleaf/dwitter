@@ -93,16 +93,16 @@ class TopHashtagFeedTests(HashtagFeedTestCase, TestCase):
         self.dweetFeed.kwargs = {'hashtag_name': 'everyone'}
         queryset = self.dweetFeed.get_queryset()
         first_dweet = queryset.first()
-        prev_score = first_dweet.num_likes
+        prev_score = first_dweet.awesome_count
         for dweet in queryset:
-            self.assertTrue(prev_score >= dweet.num_likes, "Should sort by num likes")
-            prev_score = dweet.num_likes
+            self.assertTrue(prev_score >= dweet.awesome_count, "Should sort by num likes")
+            prev_score = dweet.awesome_count
 
     def test_annotation(self):
         self.dweetFeed.kwargs = {'hashtag_name': 'everyone'}
         queryset = self.dweetFeed.get_queryset()
         for dweet in queryset:
-            num_likes = dweet.num_likes
+            num_likes = dweet.awesome_count
             self.assertTrue(num_likes >= 0)
 
 

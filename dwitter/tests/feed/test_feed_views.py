@@ -111,7 +111,7 @@ class TopFeedTestMixin:
     def test_annotation(self):
         queryset = self.dweetFeed.get_queryset()
         for dweet in queryset:
-            num_likes = dweet.num_likes
+            num_likes = dweet.awesome_count
             self.assertTrue(num_likes >= 0)
 
 
@@ -137,10 +137,10 @@ class TopWeekDweetFeedTests(DweetFeedMixin, TopFeedTestMixin, TestCase):
         first_dweet = queryset.first()
         self.assertEqual(first_dweet, self.top_week_dweet)
 
-        prev_score = first_dweet.num_likes
+        prev_score = first_dweet.awesome_count
         for dweet in queryset:
-            self.assertTrue(prev_score >= dweet.num_likes, "Should sort by num likes")
-            prev_score = dweet.num_likes
+            self.assertTrue(prev_score >= dweet.awesome_count, "Should sort by num likes")
+            prev_score = dweet.awesome_count
 
     def test_queryset_count(self):
         """ Override test, since certain older dweets are skipped """
@@ -157,10 +157,10 @@ class TopMonthDweetFeedTests(DweetFeedMixin, TopFeedTestMixin, TestCase):
         first_dweet = queryset.first()
         self.assertEqual(first_dweet, self.top_month_dweet)
 
-        prev_score = first_dweet.num_likes
+        prev_score = first_dweet.awesome_count
         for dweet in queryset:
-            self.assertTrue(prev_score >= dweet.num_likes, "Should sort by num likes")
-            prev_score = dweet.num_likes
+            self.assertTrue(prev_score >= dweet.awesome_count, "Should sort by num likes")
+            prev_score = dweet.awesome_count
 
     def test_queryset_count(self):
         """ Override test, since certain older dweets are skipped """
@@ -177,10 +177,10 @@ class TopYearDweetFeedTests(DweetFeedMixin, TopFeedTestMixin, TestCase):
         first_dweet = queryset.first()
         self.assertEqual(first_dweet, self.top_year_dweet)
 
-        prev_score = first_dweet.num_likes
+        prev_score = first_dweet.awesome_count
         for dweet in queryset:
-            self.assertTrue(prev_score >= dweet.num_likes, "Should sort by num likes")
-            prev_score = dweet.num_likes
+            self.assertTrue(prev_score >= dweet.awesome_count, "Should sort by num likes")
+            prev_score = dweet.awesome_count
 
     def test_queryset_count(self):
         """ Override test, since certain older dweets are skipped """
@@ -197,10 +197,10 @@ class TopAllDweetFeedTests(DweetFeedMixin, TopFeedTestMixin, TestCase):
         first_dweet = queryset.first()
         self.assertEqual(first_dweet, self.top_old_dweet)
 
-        prev_score = first_dweet.num_likes
+        prev_score = first_dweet.awesome_count
         for dweet in queryset:
-            self.assertTrue(prev_score >= dweet.num_likes, "Should sort by num likes")
-            prev_score = dweet.num_likes
+            self.assertTrue(prev_score >= dweet.awesome_count, "Should sort by num likes")
+            prev_score = dweet.awesome_count
 
 
 class NewDweetFeedTests(DweetFeedMixin, TestCase):
