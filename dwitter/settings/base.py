@@ -97,7 +97,10 @@ REST_FRAMEWORK = {
     'PAGE_SIZE': 10,                   # Default to 10
     'MAX_PAGE_SIZE': 100,             # Maximum limit allowed when using `?page_size=xxx`.
     'DEFAULT_RENDERER_CLASSES': ('rest_framework.renderers.JSONRenderer',),
-    'DEFAULT_AUTHENTICATION_CLASSES': ('rest_framework.authentication.TokenAuthentication','rest_framework.authentication.SessionAuthentication', )
+    'DEFAULT_AUTHENTICATION_CLASSES': ('rest_framework.authentication.TokenAuthentication','rest_framework.authentication.SessionAuthentication', ),
+    # nginx appends the client's address to X-Forwarded-For. With one proxy, the last
+    # address in that header is the one nginx saw, which the client cannot fake.
+    'NUM_PROXIES': 1,
 
 }
 
@@ -126,6 +129,10 @@ TESTING = 'test' in sys.argv
 if not TESTING:
     INSTALLED_APPS.append('debug_toolbar')
     MIDDLEWARE.insert(-1, 'debug_toolbar.middleware.DebugToolbarMiddleware')
+
+# Limit login attempts per client address (see LoginThrottle). Off in the tests, which
+# log in many times from one address; the throttle's own tests turn it on.
+LOGIN_THROTTLE_ENABLED = not TESTING
 
 ROOT_URLCONF = 'dwitter.urls'
 

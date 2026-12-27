@@ -1,5 +1,6 @@
 import datetime
 from dateutil.parser import parse
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
 
@@ -15,6 +16,7 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.serializers import ValidationError
+from rest_framework.throttling import SimpleRateThrottle
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.generics import GenericAPIView, get_object_or_404
 from rest_framework.views import APIView
@@ -316,6 +318,40 @@ class StatsAPI(GenericAPIView):
         return Response(stats)
 
 
+class LoginThrottle(SimpleRateThrottle):
+    """
+    Limit login attempts per client address, to slow down password guessing.
+
+    The limit is per address and not per username, so nobody can lock another user
+    out of their account by guessing at it. The counters live in the cache, which is
+    per gunicorn worker, so the real limit is up to the rate times the worker count.
+    """
+    def allow_request(self, request, view):
+        if not settings.LOGIN_THROTTLE_ENABLED:
+            return True
+        return super().allow_request(request, view)
+
+    def get_cache_key(self, request, view):
+        return 'throttle_%s_%s' % (self.scope, self.get_ident(request))
+
+
+# The rates are far above what a person needs, also behind a shared address such as a
+# school, and far below what guessing a password takes: at most 300 a day per worker.
+class LoginBurstThrottle(LoginThrottle):
+    scope = 'login_burst'
+    rate = '20/min'
+
+
+class LoginHourThrottle(LoginThrottle):
+    scope = 'login_hour'
+    rate = '100/hour'
+
+
+class LoginDayThrottle(LoginThrottle):
+    scope = 'login_day'
+    rate = '300/day'
+
+
 class LoginAPI(ObtainAuthToken):
     """
     Exchange a username and password for an API token.
@@ -325,6 +361,7 @@ class LoginAPI(ObtainAuthToken):
     from the Django frontend. Logging in must work regardless of that cookie.
     """
     authentication_classes = ()
+    throttle_classes = (LoginBurstThrottle, LoginHourThrottle, LoginDayThrottle)
 
 
 class SessionTokenAPI(APIView):
