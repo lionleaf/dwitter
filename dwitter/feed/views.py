@@ -26,6 +26,20 @@ def simple_discord_escape(text):
     return text
 
 
+def with_card_data(queryset, parents=Dweet.objects):
+    """
+    Fetch what the dweet card template shows, in a fixed number of queries.
+
+    Only the ids of the users who liked a dweet are loaded: the card shows how
+    many there are and whether the visitor is one of them.
+    """
+    return queryset.select_related('author').prefetch_related(
+        Prefetch('reply_to', queryset=parents.select_related('author')),
+        Prefetch('likes', queryset=User.objects.only('id')),
+        Prefetch('comments', queryset=Comment.objects.select_related('author')),
+        Prefetch('remixes', queryset=Dweet.objects.select_related('author')))
+
+
 class SortMethod:
     NEW = {'ordering': ['-posted']}
     HOT = {'ordering': ['-hotness', '-posted']}
@@ -57,16 +71,7 @@ class DweetFeed(ListView):
         queryset = self.get_dweet_list()
         queryset = queryset.order_by(*self.get_ordering())
 
-        # Optimize the SQL query:
-        prefetch_comments = Prefetch('comments', queryset=Comment.objects.select_related('author'))
-        prefetch_remixes = Prefetch('remixes', queryset=Dweet.objects.select_related('author'))
-        queryset = (
-            queryset
-            .select_related('author')
-            .prefetch_related(Prefetch('reply_to', queryset=Dweet.objects.select_related('author')))
-            .prefetch_related('likes')
-            .prefetch_related(prefetch_comments)
-            .prefetch_related(prefetch_remixes))
+        queryset = with_card_data(queryset)
 
         return queryset
 
@@ -303,8 +308,8 @@ def ajax_login_required(view_func):
 
 
 def dweet_show(request, dweet_id):
-    dweet = get_object_or_404(Dweet.with_deleted.annotate(
-        num_likes=Count('likes')), id=dweet_id)
+    dweet = get_object_or_404(with_card_data(Dweet.with_deleted, parents=Dweet.with_deleted),
+                              id=dweet_id)
 
     context = {
         'dweet': dweet,
@@ -316,8 +321,8 @@ def dweet_show(request, dweet_id):
 
 @xframe_options_exempt
 def dweet_embed(request, dweet_id):
-    dweet = get_object_or_404(Dweet.with_deleted.annotate(
-        num_likes=Count('likes')), id=dweet_id)
+    dweet = get_object_or_404(with_card_data(Dweet.with_deleted, parents=Dweet.with_deleted),
+                              id=dweet_id)
     context = {
         'dweet': dweet
     }
