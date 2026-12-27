@@ -5,7 +5,7 @@ from django.views.decorators.clickjacking import xframe_options_exempt
 from django.http import HttpResponseRedirect, HttpResponse
 from django.http import HttpResponseBadRequest
 from django.urls import reverse
-from django.db.models import Count, Sum, Prefetch
+from django.db.models import Sum, Prefetch
 from ..models import Dweet, Hashtag, Comment
 from dwitter.utils import length_of_code
 from django.contrib.auth.models import User
@@ -43,7 +43,7 @@ def with_card_data(queryset, parents=Dweet.objects):
 class SortMethod:
     NEW = {'ordering': ['-posted']}
     HOT = {'ordering': ['-hotness', '-posted']}
-    TOP = {'ordering': ['-num_likes', '-posted']}
+    TOP = {'ordering': ['-awesome_count', '-posted']}
     RANDOM = {'ordering': ['?']}
 
 
@@ -99,7 +99,7 @@ class HotDweetFeed(AllDweetFeed):
 class TopDweetFeedBase(DweetFeed):
     def get_dweet_list(self):
         date_cutoff = timezone.now() - timedelta(days=self.days)
-        return Dweet.objects.filter(posted__gte=date_cutoff).annotate(num_likes=Count('likes'))
+        return Dweet.objects.filter(posted__gte=date_cutoff)
 
     def get_context_data(self, **kwargs):
         context = super(TopDweetFeedBase, self).get_context_data(**kwargs)
@@ -143,7 +143,7 @@ class TopAllDweetFeed(AllDweetFeed):
         return context
 
     def get_dweet_list(self):
-        return Dweet.objects.annotate(num_likes=Count('likes'))
+        return Dweet.objects
 
 
 class NewDweetFeed(AllDweetFeed):
@@ -196,7 +196,7 @@ class TopHashtagFeed(HashtagFeed):
         return "Top #" + hashtag_name + " dweets | Dwitter"
 
     def get_dweet_list(self):
-        return super().get_dweet_list().annotate(num_likes=Count('likes'))
+        return super().get_dweet_list()
 
 
 class UserFeed(DweetFeed):
@@ -212,7 +212,7 @@ class UserFeed(DweetFeed):
         username = self.kwargs['url_username']
         user = get_object_or_404(User, username=username)
         total_awesome = self.get_queryset().aggregate(
-            totalaws=Sum('num_likes'))['totalaws']
+            totalaws=Sum('awesome_count'))['totalaws']
 
         context['title'] = self.get_title()
         context['user'] = user
@@ -222,7 +222,7 @@ class UserFeed(DweetFeed):
     def get_dweet_list(self):
         username = self.kwargs['url_username']
         user = get_object_or_404(User, username=username)
-        return Dweet.objects.filter(author=user).annotate(num_likes=Count('likes'))
+        return Dweet.objects.filter(author=user)
 
 
 class NewUserFeed(UserFeed):
@@ -262,7 +262,7 @@ class LikedFeed(DweetFeed):
         username = self.kwargs['url_username']
         user = get_object_or_404(User, username=username)
         total_awesome = self.get_queryset().aggregate(
-            totalaws=Sum('num_likes'))['totalaws']
+            totalaws=Sum('awesome_count'))['totalaws']
 
         context['title'] = self.get_title()
         context['user'] = user
@@ -273,9 +273,7 @@ class LikedFeed(DweetFeed):
     def get_dweet_list(self):
         username = self.kwargs['url_username']
         user = get_object_or_404(User, username=username)
-        # Seems to needs the annotate before filter in order to work
-        queryset = Dweet.objects.annotate(num_likes=Count('likes')).filter(likes=user)
-        return queryset
+        return Dweet.objects.filter(likes=user)
 
 
 class NewLikedFeed(LikedFeed):

@@ -5,9 +5,8 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
 
-from django.db.models import BooleanField, IntegerField, Prefetch, Count, Q, Value
-from django.db.models.expressions import Exists, OuterRef, Subquery
-from django.db.models.functions import Coalesce
+from django.db.models import BooleanField, Prefetch, Q, Sum, Value
+from django.db.models.expressions import Exists, OuterRef
 from django.utils import timezone
 
 from rest_framework import mixins, viewsets, status
@@ -38,19 +37,6 @@ MAX_SEARCH_LENGTH = 100
 # The query parameters the dweet list understands. Only these go into the cache key.
 LIST_PARAMETERS = ('order_by', 'posted_before', 'posted_after', 'username', 'hashtag',
                    'awesomed_by', 'search', 'limit', 'offset')
-
-
-def awesome_count():
-    """
-    The number of likes of a dweet, as an annotation.
-
-    Count('likes') would join every like to every dweet and group them again before
-    the list can be sorted and cut to one page. This counts per dweet, and only for
-    the dweets that end up on the page, unless the list is ordered by the count.
-    """
-    likes = Dweet.likes.through.objects.filter(
-        dweet_id=OuterRef('pk')).order_by().values('dweet_id').annotate(n=Count('*')).values('n')
-    return Coalesce(Subquery(likes, output_field=IntegerField()), 0)
 
 
 def parse_time(text, default):
@@ -115,8 +101,6 @@ class DweetViewSet(mixins.RetrieveModelMixin,
     ).prefetch_related(
         Prefetch('remixes'),
         Prefetch('comments', queryset=Comment.objects.select_related('author'))
-    ).annotate(
-        awesome_count=awesome_count()
     ).order_by('-hotness')
 
     serializer_class = DweetSerializer
@@ -132,7 +116,6 @@ class DweetViewSet(mixins.RetrieveModelMixin,
             Prefetch('remixes'),
             Prefetch('comments', queryset=Comment.objects.select_related('author'))
         ).annotate(
-            awesome_count=awesome_count(),
             has_user_awesomed=Exists(Dweet.objects.filter(
                 id=OuterRef('id'), likes__in=[request.user.id]))
         )
@@ -209,8 +192,8 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         if hashtag:
             filters['hashtag__name'] = hashtag
         if awesomed_by:
-            # A subquery, not a join on likes: a join would also limit awesome_count
-            # to the likes of this one user
+            # A subquery, not a join on likes, which would repeat nothing here but
+            # costs more than looking the ids up
             filters['id__in'] = Dweet.likes.through.objects.filter(
                 user__username=awesomed_by).values('dweet_id')
 
@@ -233,19 +216,13 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         search = request.query_params.get('search', '').strip()[:MAX_SEARCH_LENGTH]
         if search:
             # Case-insensitive match in the code, the author's name or any comment
-            # (the first comment is the dweet's title).
-            #
-            # The matching is done in a subquery over the dweets alone. Filtering
-            # self.queryset directly would test the text once per awesome, because
-            # that queryset joins the likes; this way it is once per dweet.
-            # Comments are matched by id, not joined, which would repeat a dweet
-            # for every matching comment.
-            matches = Dweet.objects.filter(
+            # (the first comment is the dweet's title). Comments are matched by id,
+            # not joined, which would repeat a dweet for every matching comment.
+            self.queryset = self.queryset.filter(
                 Q(code__icontains=search)
                 | Q(author__username__icontains=search)
                 | Q(id__in=Comment.objects.filter(
                     text__icontains=search).values('reply_to')))
-            self.queryset = self.queryset.filter(id__in=matches.values('id'))
 
         response = super().list(request)
 
@@ -370,7 +347,7 @@ class StatsAPI(GenericAPIView):
         dweets = self.queryset.filter(author__username=username)
         stats = {
             'dweet_count': dweets.count(),
-            'awesome_count': dweets.aggregate(Count('likes'))['likes__count'],
+            'awesome_count': dweets.aggregate(total=Sum('awesome_count'))['total'] or 0,
         }
         return Response(stats)
 

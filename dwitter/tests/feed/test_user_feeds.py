@@ -61,7 +61,7 @@ class TopUserFeedTests(UserFeedTestCase, TestCase):
         self.dweetFeed.kwargs = {'url_username': self.users[1].username}
         queryset = self.dweetFeed.get_queryset()
         for dweet in queryset:
-            num_likes = dweet.num_likes
+            num_likes = dweet.awesome_count
             self.assertEqual(num_likes, dweet.likes.count())
 
 
