@@ -53,3 +53,18 @@ class Api2DweetListCacheTestCase(TestCase):
         # ...and what a logged in user sees must not end up in the cache
         self.assertEqual(self.get_dweets()['count'], 1)
         self.assertFalse(self.get_dweets()['results'][0]['has_user_awesomed'])
+
+    def test_limit_is_capped(self):
+        # Without a cap, one request for every dweet can use up a worker's memory
+        for dweet_id in range(2, 103):
+            Dweet.objects.create(
+                id=dweet_id, code='dweet code', posted=timezone.now(), author=self.user)
+
+        for url in ('/apiv2beta/dweets/?limit=100000', '/api/dweets/?limit=100000'):
+            self.assertEqual(len(self.client.get(url).json()['results']), 100)
+
+    def test_unknown_parameter_does_not_get_around_the_cache(self):
+        self.assertEqual(self.get_dweets()['count'], 1)
+        self.create_dweet(2)
+        response = self.client.get('/apiv2beta/dweets/?anything=1')
+        self.assertEqual(response.json()['count'], 1)

@@ -1,11 +1,13 @@
 import datetime
+from urllib.parse import urlencode
 from dateutil.parser import parse
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import cache, caches
 
-from django.db.models import BooleanField, Prefetch, Count, Q, Value
-from django.db.models.expressions import Exists, OuterRef
+from django.db.models import BooleanField, IntegerField, Prefetch, Count, Q, Value
+from django.db.models.expressions import Exists, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from rest_framework import mixins, viewsets, status
@@ -32,6 +34,30 @@ CACHE_TTL = 30
 
 # Longer search texts are cut off
 MAX_SEARCH_LENGTH = 100
+
+# The query parameters the dweet list understands. Only these go into the cache key.
+LIST_PARAMETERS = ('order_by', 'posted_before', 'posted_after', 'username', 'hashtag',
+                   'awesomed_by', 'search', 'limit', 'offset')
+
+
+def awesome_count():
+    """
+    The number of likes of a dweet, as an annotation.
+
+    Count('likes') would join every like to every dweet and group them again before
+    the list can be sorted and cut to one page. This counts per dweet, and only for
+    the dweets that end up on the page, unless the list is ordered by the count.
+    """
+    likes = Dweet.likes.through.objects.filter(
+        dweet_id=OuterRef('pk')).order_by().values('dweet_id').annotate(n=Count('*')).values('n')
+    return Coalesce(Subquery(likes, output_field=IntegerField()), 0)
+
+
+def parse_time(text, default):
+    try:
+        return parse(text)
+    except (ValueError, OverflowError):
+        return default
 
 
 class UserViewSet(mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
@@ -90,7 +116,7 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         Prefetch('remixes'),
         Prefetch('comments', queryset=Comment.objects.select_related('author'))
     ).annotate(
-        awesome_count=Count('likes')
+        awesome_count=awesome_count()
     ).order_by('-hotness')
 
     serializer_class = DweetSerializer
@@ -106,7 +132,7 @@ class DweetViewSet(mixins.RetrieveModelMixin,
             Prefetch('remixes'),
             Prefetch('comments', queryset=Comment.objects.select_related('author'))
         ).annotate(
-            awesome_count=Count('likes'),
+            awesome_count=awesome_count(),
             has_user_awesomed=Exists(Dweet.objects.filter(
                 id=OuterRef('id'), likes__in=[request.user.id]))
         )
@@ -149,8 +175,21 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         return super().get_throttles()
 
     def list(self, request):
-        # The full path includes the query string, so this varies on all parameters
-        cache_key = 'dweets:list:' + request.get_full_path()
+        posted_before = parse_time(
+            request.query_params.get('posted_before', ''),
+            datetime.datetime(year=9999, month=12, day=31, tzinfo=datetime.timezone.utc))
+        posted_after = parse_time(
+            request.query_params.get('posted_after', ''),
+            datetime.datetime(year=1, month=1, day=1, tzinfo=datetime.timezone.utc))
+        # The frontend sends "a month ago" to the millisecond, which is a new value on
+        # every request. Rounded down to the hour, such requests share a cache entry.
+        posted_after = posted_after.replace(minute=0, second=0, microsecond=0)
+
+        # Only the known parameters, in a fixed order: an unknown or reordered
+        # parameter must not make a new cache entry and a new run of the query
+        key_parts = {name: request.query_params.get(name, '') for name in LIST_PARAMETERS}
+        key_parts['posted_after'] = posted_after.isoformat()
+        cache_key = 'dweets:list:' + urlencode(key_parts)
 
         if not request.user.is_authenticated:
             cached = cache.get(cache_key)
@@ -160,16 +199,6 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         order_by = request.query_params.get('order_by', '-hotness')
         if order_by not in ('hotness', '-hotness', 'posted', '-posted', '-awesome_count', '?'):
             order_by = '-hotness'
-
-        try:
-            posted_before = parse(request.query_params.get('posted_before', ''))
-        except ValueError:
-            posted_before = datetime.datetime(year=9999, month=12, day=31,
-                                              tzinfo=datetime.timezone.utc)
-        try:
-            posted_after = parse(request.query_params.get('posted_after', ''))
-        except ValueError:
-            posted_after = datetime.datetime(year=1, month=1, day=1, tzinfo=datetime.timezone.utc)
 
         username = request.query_params.get('username', None)
         hashtag = request.query_params.get('hashtag', None)
@@ -195,7 +224,10 @@ class DweetViewSet(mixins.RetrieveModelMixin,
                 has_user_awesomed=Value(False, output_field=BooleanField())
             )
 
-        self.queryset = self.queryset.order_by(order_by).filter(
+        # The id breaks ties, so that dweets with the same count or hotness keep
+        # their place from one page to the next
+        ordering = (order_by,) if order_by == '?' else (order_by, '-id')
+        self.queryset = self.queryset.order_by(*ordering).filter(
             posted__gte=posted_after, posted__lt=posted_before, **filters)
 
         search = request.query_params.get('search', '').strip()[:MAX_SEARCH_LENGTH]
@@ -354,6 +386,9 @@ class AddressThrottle(SimpleRateThrottle):
         if not settings.THROTTLE_ENABLED:
             return True
         return super().allow_request(request, view)
+
+    # Its own cache, so that other cached things cannot push the counters out
+    cache = caches['throttle']
 
     def get_cache_key(self, request, view):
         return 'throttle_%s_%s' % (self.scope, self.get_ident(request))

@@ -7,11 +7,11 @@ from django.utils import timezone
 from django.contrib.auth.models import User
 from django_filters import FilterSet, NumberFilter, CharFilter
 from rest_framework import viewsets, mixins, permissions
-from rest_framework.pagination import LimitOffsetPagination
+from dwitter.pagination import CappedLimitOffsetPagination
 
 
 class CommentViewSet(viewsets.ModelViewSet):
-    pagination_class = LimitOffsetPagination
+    pagination_class = CappedLimitOffsetPagination
     default_limit = 10
     queryset = Comment.objects.all()
     queryset = queryset.select_related('author').prefetch_related('reply_to')

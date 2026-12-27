@@ -1,4 +1,4 @@
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import TransactionTestCase, Client
 from django.contrib.auth.models import User
 from dwitter.models import Dweet
@@ -14,7 +14,8 @@ def assertResponse(self, response=None, status_code=None, templates=None):
 class DweetTestCase(TransactionTestCase):
     def setUp(self):
         # The dweet views are cached, and cached responses have no templates
-        cache.clear()
+        for each in caches.all():
+            each.clear()
         self.client = Client(HTTP_HOST='dweet.localhost:8000')
         self.user = User.objects.create(username="user", password="")
         self.dweet = Dweet.objects.create(id=1,

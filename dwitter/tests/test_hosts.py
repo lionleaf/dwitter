@@ -1,7 +1,7 @@
 import re
 from django.conf import settings
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from dwitter.models import Dweet
@@ -25,7 +25,8 @@ class HostsTestCase(TestCase):
     """ The site is served on the www host and on the legacy host """
 
     def setUp(self):
-        cache.clear()
+        for each in caches.all():
+            each.clear()
         user = User.objects.create_user('bob', password='hunter2')
         Dweet.objects.create(id=1, code='x.fillRect(0,0,9,9)', posted=timezone.now(), author=user)
 

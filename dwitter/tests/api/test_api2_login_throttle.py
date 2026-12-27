@@ -1,5 +1,5 @@
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import TestCase, override_settings
 
 from dwitter.views_v2 import LoginBurstThrottle
@@ -11,11 +11,13 @@ BURST = LoginBurstThrottle().num_requests
 @override_settings(THROTTLE_ENABLED=True)
 class Api2LoginThrottleTestCase(TestCase):
     def setUp(self):
-        cache.clear()
+        for each in caches.all():
+            each.clear()
         User.objects.create_user(username='user1', password='user1Pass')
 
     def tearDown(self):
-        cache.clear()
+        for each in caches.all():
+            each.clear()
 
     def login(self, password, **headers):
         return self.client.post('/apiv2beta/api-token-auth/',

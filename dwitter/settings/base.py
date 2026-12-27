@@ -92,10 +92,9 @@ STORAGES = {
 }
 
 REST_FRAMEWORK = {
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.LimitOffsetPagination',
+    'DEFAULT_PAGINATION_CLASS': 'dwitter.pagination.CappedLimitOffsetPagination',
     'DEFAULT_FILTER_BACKENDS': ('django_filters.rest_framework.DjangoFilterBackend',),
     'PAGE_SIZE': 10,                   # Default to 10
-    'MAX_PAGE_SIZE': 100,             # Maximum limit allowed when using `?page_size=xxx`.
     'DEFAULT_RENDERER_CLASSES': ('rest_framework.renderers.JSONRenderer',),
     'DEFAULT_AUTHENTICATION_CLASSES': ('rest_framework.authentication.TokenAuthentication','rest_framework.authentication.SessionAuthentication', ),
     # nginx appends the client's address to X-Forwarded-For. With one proxy, the last
@@ -228,11 +227,24 @@ DEBUG_TOOLBAR_CONFIG = {
     show_debug_toolbar_when_debug_true_but_not_for_the_dweet_subdomain
 }
 
+# All per process, so every gunicorn worker has its own copy. They are separate
+# because a LocMemCache holds 300 entries and evicts at random when full: the
+# cached dweet frames, one per dweet a crawler visits, would otherwise push out
+# the throttle counters and the cached feeds within minutes.
 CACHES = {
     'default': {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
         'LOCATION': 'dwitter-default',
-    }
+    },
+    'frames': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'dwitter-frames',
+    },
+    'throttle': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'dwitter-throttle',
+        'OPTIONS': {'MAX_ENTRIES': 10000},
+    },
 }
 
 SESSION_EXPIRE_AT_BROWSER_CLOSE = False
