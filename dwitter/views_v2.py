@@ -4,7 +4,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache
 
-from django.db.models import BooleanField, Prefetch, Count, Value
+from django.db.models import BooleanField, Prefetch, Count, Q, Value
 from django.db.models.expressions import Exists, OuterRef
 from django.utils import timezone
 
@@ -29,6 +29,9 @@ from dwitter.utils import length_of_code
 
 # How long the dweet list is cached for anonymous users, in seconds
 CACHE_TTL = 30
+
+# Longer search texts are cut off
+MAX_SEARCH_LENGTH = 100
 
 
 class UserViewSet(mixins.RetrieveModelMixin, mixins.CreateModelMixin, viewsets.GenericViewSet):
@@ -140,6 +143,11 @@ class DweetViewSet(mixins.RetrieveModelMixin,
 
         return self.retrieve(request, d.id)
 
+    def get_throttles(self):
+        if self.action == 'list' and self.request.query_params.get('search', '').strip():
+            return [SearchBurstThrottle(), SearchHourThrottle()]
+        return super().get_throttles()
+
     def list(self, request):
         # The full path includes the query string, so this varies on all parameters
         cache_key = 'dweets:list:' + request.get_full_path()
@@ -189,6 +197,23 @@ class DweetViewSet(mixins.RetrieveModelMixin,
 
         self.queryset = self.queryset.order_by(order_by).filter(
             posted__gte=posted_after, posted__lt=posted_before, **filters)
+
+        search = request.query_params.get('search', '').strip()[:MAX_SEARCH_LENGTH]
+        if search:
+            # Case-insensitive match in the code, the author's name or any comment
+            # (the first comment is the dweet's title).
+            #
+            # The matching is done in a subquery over the dweets alone. Filtering
+            # self.queryset directly would test the text once per awesome, because
+            # that queryset joins the likes; this way it is once per dweet.
+            # Comments are matched by id, not joined, which would repeat a dweet
+            # for every matching comment.
+            matches = Dweet.objects.filter(
+                Q(code__icontains=search)
+                | Q(author__username__icontains=search)
+                | Q(id__in=Comment.objects.filter(
+                    text__icontains=search).values('reply_to')))
+            self.queryset = self.queryset.filter(id__in=matches.values('id'))
 
         response = super().list(request)
 
@@ -318,21 +343,40 @@ class StatsAPI(GenericAPIView):
         return Response(stats)
 
 
-class LoginThrottle(SimpleRateThrottle):
+class AddressThrottle(SimpleRateThrottle):
     """
-    Limit login attempts per client address, to slow down password guessing.
+    Limit requests per client address.
 
-    The limit is per address and not per username, so nobody can lock another user
-    out of their account by guessing at it. The counters live in the cache, which is
-    per gunicorn worker, so the real limit is up to the rate times the worker count.
+    The counters live in the cache, which is per gunicorn worker, so the real limit
+    is up to the rate times the worker count.
     """
     def allow_request(self, request, view):
-        if not settings.LOGIN_THROTTLE_ENABLED:
+        if not settings.THROTTLE_ENABLED:
             return True
         return super().allow_request(request, view)
 
     def get_cache_key(self, request, view):
         return 'throttle_%s_%s' % (self.scope, self.get_ident(request))
+
+
+# Every new search text is a scan of all dweets and comments in the database
+class SearchBurstThrottle(AddressThrottle):
+    scope = 'search_burst'
+    rate = '30/min'
+
+
+class SearchHourThrottle(AddressThrottle):
+    scope = 'search_hour'
+    rate = '500/hour'
+
+
+class LoginThrottle(AddressThrottle):
+    """
+    Limit login attempts, to slow down password guessing.
+
+    The limit is per address and not per username, so nobody can lock another user
+    out of their account by guessing at it.
+    """
 
 
 # The rates are far above what a person needs, also behind a shared address such as a
