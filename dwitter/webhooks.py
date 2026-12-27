@@ -6,14 +6,16 @@ class Webhooks:
     @staticmethod
     def send_discord_message(message):
         if (not hasattr(settings, 'DISCORD_WEBHOOK')):
-            return  # No discord webhook set up
+            return False  # No discord webhook set up
 
         post_data = {'content': message}
 
         try:
-            requests.post(settings.DISCORD_WEBHOOK, json=post_data)
+            response = requests.post(settings.DISCORD_WEBHOOK, json=post_data)
+            # Discord should return the success code 204
+            return (response.status_code == 204)
         except Exception:
-            return  # Fail silently, webhooks will stop rather than breaking the site
+            return False  # Fail silently, webhooks will stop rather than breaking the site
 
     @staticmethod
     def new_dweet_notifications(dweet):

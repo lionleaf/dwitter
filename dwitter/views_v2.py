@@ -23,7 +23,7 @@ from rest_framework.generics import GenericAPIView, get_object_or_404
 from rest_framework.views import APIView
 
 from dwitter.webhooks import Webhooks
-from dwitter.models import Comment, Dweet
+from dwitter.models import Comment, Dweet, Theme
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
 from dwitter.serializers_v2 import SetEmailSerializer, SetPasswordSerializer
 from dwitter.utils import length_of_code
@@ -437,3 +437,30 @@ class SessionTokenAPI(APIView):
         response = Response({'token': token.key})
         response['Cache-Control'] = 'no-store'
         return response
+
+
+class ThemesAPI(APIView):
+    """
+    The theme of the month and the earlier ones. Coming themes are secret, so this
+    lists only themes whose month has started.
+    """
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+
+    def get(self, request):
+        cache_key = 'themes:' + Theme.this_month().isoformat()
+        themes = cache.get(cache_key)
+        if themes is None:
+            themes = [{
+                'month': theme.month.strftime('%Y-%m'),
+                'title': theme.title,
+                'hashtag': theme.hashtag,
+                'description': theme.description,
+            } for theme in Theme.started()]
+            cache.set(cache_key, themes, 300)
+
+        has_current = bool(themes) and themes[0]['month'] == Theme.this_month().strftime('%Y-%m')
+        return Response({
+            'current': themes[0] if has_current else None,
+            'past': themes[1:] if has_current else themes,
+        })
