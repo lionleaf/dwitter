@@ -1,7 +1,7 @@
 from urllib.parse import quote
 
 from django.contrib.auth.models import User
-from django.core.cache import cache
+from django.core.cache import caches
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
@@ -11,7 +11,8 @@ from dwitter.views_v2 import SearchBurstThrottle
 
 class Api2SearchTestCase(TestCase):
     def setUp(self):
-        cache.clear()
+        for each in caches.all():
+            each.clear()
         self.alice = User.objects.create(username='alice')
         self.bob = User.objects.create(username='Bobby')
 
@@ -24,7 +25,8 @@ class Api2SearchTestCase(TestCase):
         self.comment(self.arcs, self.alice, 'Nice circle, very round')
 
     def tearDown(self):
-        cache.clear()
+        for each in caches.all():
+            each.clear()
 
     def create_dweet(self, dweet_id, author, code):
         dweet = Dweet.objects.create(id=dweet_id, code=code, posted=timezone.now(), author=author)

@@ -11,7 +11,7 @@ def handler404(request, *args, **kwargs):
 
 
 @xframe_options_exempt
-@cache_page(3600)
+@cache_page(3600, cache='frames')
 def fullscreen_dweet(request, dweet_id):
     dweet = get_object_or_404(Dweet, id=dweet_id)
 
@@ -23,7 +23,7 @@ def fullscreen_dweet(request, dweet_id):
 
 
 @xframe_options_exempt
-@cache_page(3600)
+@cache_page(3600, cache='frames')
 def blank_dweet(request):
     context = {
         'code': "c.width=1920;x.fillRect(800+S(t)*300,400,200,200)",
