@@ -1,5 +1,7 @@
 import re
+from django.core.validators import RegexValidator
 from django.db import models, transaction
+from django.utils import timezone
 from django.utils.functional import cached_property
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import User
@@ -177,3 +179,54 @@ def add_hashtags(sender, instance, **kwargs):
         h = Hashtag.objects.get_or_create(name=hashtag.lower())[0]
         if not h.dweets.filter(id=instance.reply_to.id).exists():
             h.dweets.add(instance.reply_to)
+
+
+class Theme(models.Model):
+    """
+    The theme of a month: a prompt for dweets, with a hashtag to collect them under.
+
+    Themes for coming months are kept secret. They are entered in the admin, and
+    nothing outside the admin may show a theme before its month has started; use
+    Theme.started() for anything public.
+    """
+    month = models.DateField(
+        unique=True, help_text="Any day of the month the theme is for; saved as its first day.")
+    title = models.CharField(max_length=60)
+    hashtag = models.CharField(
+        max_length=30,
+        validators=[RegexValidator(r'^[_a-zA-Z][_a-zA-Z0-9]*$',
+                                   "Letters, digits and underscores, not starting with a digit.")],
+        help_text="Without the #. Dweets with this hashtag in a comment are listed under it.")
+    description = models.TextField(blank=True)
+    # When the theme was announced on Discord; empty until then
+    announced = models.DateTimeField(null=True, blank=True, editable=False)
+
+    class Meta:
+        ordering = ('-month',)
+
+    def clean(self):
+        # Before the uniqueness check of a form, so that a second theme for a month
+        # is refused there whichever day was entered
+        if self.month:
+            self.month = self.month.replace(day=1)
+
+    def save(self, *args, **kwargs):
+        self.month = self.month.replace(day=1)
+        self.hashtag = self.hashtag.lower()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return '%s: %s' % (self.month.strftime('%Y-%m'), self.title)
+
+    @staticmethod
+    def this_month():
+        return timezone.now().date().replace(day=1)
+
+    @classmethod
+    def started(cls):
+        """ The themes that may be shown: this month's and earlier ones, newest first """
+        return cls.objects.filter(month__lte=cls.this_month())
+
+    @classmethod
+    def upcoming(cls):
+        return cls.objects.filter(month__gt=cls.this_month())
