@@ -6,7 +6,7 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('dwitter', '0024_theme'),
+        ('dwitter', '0025_moderatoraction'),
     ]
 
     operations = [
