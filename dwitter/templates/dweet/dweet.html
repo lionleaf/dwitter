@@ -207,12 +207,14 @@
             break;
         }
 
-        if (event.data.msg == "startGifRecord") {
+        // Messages that are not ours also arrive here, such as objects posted by
+        // browser extensions, so only a string is read as text
+        if (event.data && event.data.msg == "startGifRecord") {
           if (__gif.start(__c, event.data.dweetId, event.data.username)) {
             time = 0;
             frame = 0;
           }
-        } else if (event.data.substring(0, 4) == "code"){
+        } else if (typeof event.data === "string" && event.data.substring(0, 4) == "code"){
           var code = event.data.substring(5,event.data.length);
           newCode(code);
         }
