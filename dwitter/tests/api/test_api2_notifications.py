@@ -69,3 +69,13 @@ class NotificationsTestCase(TestCase):
         friend.post('/apiv2beta/notifications/mark_read/')
         self.assertEqual(author.get('/apiv2beta/notifications/unread_count/').data,
                          {'unread_count': 1})
+
+        # Nobody can delete or clear the notifications of somebody else
+        friend.delete('/apiv2beta/notifications/%d/' % oldest)
+        friend.post('/apiv2beta/notifications/clear/')
+        self.assertEqual(self.kinds_for(self.author), ['comment', 'comment'])
+        self.assertEqual(self.kinds_for(self.friend), [])
+        author.delete('/apiv2beta/notifications/%d/' % oldest)
+        self.assertEqual(self.kinds_for(self.author), ['comment'])
+        author.post('/apiv2beta/notifications/clear/')
+        self.assertEqual(self.kinds_for(self.author), [])
