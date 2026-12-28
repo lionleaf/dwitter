@@ -7,6 +7,7 @@ from django.http import HttpResponseBadRequest
 from django.urls import reverse
 from django.db.models import Sum, Prefetch
 from ..models import Dweet, Hashtag, Comment
+from dwitter import moderation
 from dwitter.utils import length_of_code
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
@@ -398,7 +399,7 @@ def dweet_reply(request, dweet_id):
 def dweet_delete(request, dweet_id):
     dweet = get_object_or_404(Dweet, id=dweet_id)
     if (request.user == dweet.author or request.user.is_staff):
-        dweet.delete()
+        moderation.delete_dweet(dweet, request.user)
         return HttpResponseRedirect(reverse('root'))
 
     return HttpResponse("Not authorized to delete the dweet.")
