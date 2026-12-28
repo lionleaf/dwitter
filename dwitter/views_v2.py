@@ -5,7 +5,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
 
-from django.db.models import BooleanField, Prefetch, Q, Sum, Value
+from django.db.models import BooleanField, Count, Prefetch, Q, Sum, Value
 from django.db.models.expressions import Exists, OuterRef
 from django.utils import timezone
 
@@ -23,7 +23,7 @@ from rest_framework.generics import GenericAPIView, get_object_or_404
 from rest_framework.views import APIView
 
 from dwitter.webhooks import Webhooks
-from dwitter.models import Comment, Dweet, Theme
+from dwitter.models import Comment, Dweet, Hashtag, Theme
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
 from dwitter.serializers_v2 import SetEmailSerializer, SetPasswordSerializer
 from dwitter.utils import length_of_code
@@ -37,6 +37,12 @@ MAX_SEARCH_LENGTH = 100
 # The query parameters the dweet list understands. Only these go into the cache key.
 LIST_PARAMETERS = ('order_by', 'posted_before', 'posted_after', 'username', 'hashtag',
                    'awesomed_by', 'search', 'limit', 'offset')
+
+# How long the hashtag counts are cached, in seconds
+HASHTAG_CACHE_TTL = 300
+
+# How many hashtags a prefix lookup returns
+HASHTAG_SUGGESTIONS = 10
 
 
 def parse_time(text, default):
@@ -462,3 +468,40 @@ class ThemesAPI(APIView):
             'current': themes[0] if has_current else None,
             'past': themes[1:] if has_current else themes,
         })
+
+
+class HashtagsAPI(APIView):
+    """
+    The most used hashtags whose name starts with ?prefix=, for autocompletion.
+
+    All hashtags with their counts are fetched in one query and cached together, and
+    every prefix is answered from that list. So the database cost does not depend on
+    how many different prefixes are asked for, and they cannot fill the cache.
+    """
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+
+    def get(self, request):
+        max_length = Hashtag._meta.get_field('name').max_length
+        prefix = request.query_params.get('prefix', '').lower()[:max_length]
+
+        # Sorted by count, so the first matches are the most used ones
+        counts = cache.get('hashtags:counts')
+        if counts is None:
+            counts = list(
+                Hashtag.objects.filter(dweets__deleted=False)
+                .annotate(dweet_count=Count('dweets'))
+                .order_by('-dweet_count', 'name')
+                .values_list('name', 'dweet_count'))
+            cache.set('hashtags:counts', counts, HASHTAG_CACHE_TTL)
+
+        matches = []
+        for name, dweet_count in counts:
+            if name.startswith(prefix):
+                matches.append({'name': name, 'dweet_count': dweet_count})
+                if len(matches) == HASHTAG_SUGGESTIONS:
+                    break
+
+        response = Response(matches)
+        response['Cache-Control'] = 'public, max-age=%d' % HASHTAG_CACHE_TTL
+        return response

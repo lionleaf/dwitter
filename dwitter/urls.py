@@ -55,6 +55,7 @@ urlpatterns = [
     re_path(r'^apiv2beta/api-token-auth/', views_v2.LoginAPI.as_view()),
     re_path(r'^apiv2beta/session-token/$', views_v2.SessionTokenAPI.as_view()),
     re_path(r'^apiv2beta/themes/$', views_v2.ThemesAPI.as_view()),
+    re_path(r'^apiv2beta/hashtags/$', views_v2.HashtagsAPI.as_view()),
     re_path(r'^apiv2beta/users/(?P<url_username>[\w.@+-]+)/stats/',
             views_v2.StatsAPI.as_view(), name='stats'),
     re_path(r'^apiv2beta/', include(router_v2.urls)),
