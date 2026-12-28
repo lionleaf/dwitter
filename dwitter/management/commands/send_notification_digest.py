@@ -26,8 +26,10 @@ class Command(BaseCommand):
         now = timezone.now()
         subscribers = NotificationSettings.objects.filter(
             email__in=(NotificationSettings.DAILY, NotificationSettings.WEEKLY),
-            user__is_active=True).exclude(user__email='').select_related('user')
+            user__is_active=True).select_related('user')
         for settings_of_user in subscribers:
+            if not settings_of_user.can_email():
+                continue
             if sent >= MAX_EMAILS:
                 self.stdout.write('Stopped at %d emails' % sent)
                 break

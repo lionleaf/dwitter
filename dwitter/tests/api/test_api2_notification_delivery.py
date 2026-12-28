@@ -32,6 +32,16 @@ class NotificationDeliveryTestCase(TestCase):
 
         self.client.post('/apiv2beta/notifications/settings/', {'email': 'daily'},
                          format='json')
+        # Nothing is mailed until the address is confirmed, by the button behind the link
+        self.assertEqual(len(mail.outbox), 1)
+        confirm = NotificationSettings.confirm_url(self.author).split('dwitter.net')[1]
+        self.comment('before confirming')
+        call_command('send_notification_digest')
+        APIClient().get(confirm)
+        self.assertEqual(len(mail.outbox), 1)
+        APIClient().post(confirm)
+        mail.outbox.clear()
+
         self.comment('after opting in')
         call_command('send_notification_digest')
         call_command('send_notification_digest')
@@ -39,6 +49,7 @@ class NotificationDeliveryTestCase(TestCase):
         self.assertEqual(mail.outbox[0].to, ['author@example.com'])
         self.assertIn('after opting in', mail.outbox[0].body)
         self.assertNotIn('before opting in', mail.outbox[0].body)
+        self.assertNotIn('before confirming', mail.outbox[0].body)
 
         # The link in the email stops them, without a login and only by a POST
         link = NotificationSettings.unsubscribe_url(self.author).split('dwitter.net')[1]

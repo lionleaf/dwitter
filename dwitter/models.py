@@ -356,11 +356,18 @@ class NotificationSettings(models.Model):
     emailed_up_to = models.IntegerField(default=0)
     # When the last daily or weekly email went out, or when the user last chose
     last_emailed = models.DateTimeField(default=timezone.now)
+    # The address the user has shown to be theirs, by following the link in an
+    # email to it. Notifications are only mailed to this address: anybody can
+    # type somebody else's address into their account
+    confirmed_email = models.CharField(max_length=254, blank=True, default='')
+    confirmation_sent = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name_plural = 'notification settings'
 
     UNSUBSCRIBE_SALT = 'notification-digest-unsubscribe'
+    CONFIRM_SALT = 'notification-email-confirm'
+    CONFIRM_DAYS = 7
 
     def __str__(self):
         return self.user.username
@@ -370,6 +377,27 @@ class NotificationSettings(models.Model):
         """ A link that stops the emails without logging in, for the foot of each one """
         return 'https://www.dwitter.net/apiv2beta/notifications/unsubscribe/?token=%s' % (
             signing.dumps(user.id, salt=cls.UNSUBSCRIBE_SALT))
+
+    def can_email(self):
+        """ Whether the address of the user is the one they confirmed """
+        address = self.user.email.strip().lower()
+        return bool(address) and address == self.confirmed_email.lower()
+
+    @classmethod
+    def confirm_url(cls, user):
+        """ The link in the email that asks whether the address is theirs """
+        return 'https://www.dwitter.net/apiv2beta/notifications/confirm_email/?token=%s' % (
+            signing.dumps([user.id, user.email.strip().lower()], salt=cls.CONFIRM_SALT))
+
+    @classmethod
+    def from_confirm_token(cls, token):
+        """ The user id and the address of a confirm link, or (None, None) """
+        try:
+            user_id, address = signing.loads(
+                token, salt=cls.CONFIRM_SALT, max_age=cls.CONFIRM_DAYS * 24 * 60 * 60)
+            return user_id, address
+        except (signing.BadSignature, ValueError, TypeError):
+            return None, None
 
     @classmethod
     def user_id_from_unsubscribe_token(cls, token):
@@ -493,7 +521,8 @@ def _instant_emails(notifications):
         for settings_of_user in NotificationSettings.objects.filter(
             user_id__in=[notification.recipient_id for notification in notifications],
             email=NotificationSettings.INSTANTLY,
-        ).exclude(user__email='').select_related('user')
+        ).select_related('user')
+        if settings_of_user.can_email()
     }
     if not wanted:
         return []
