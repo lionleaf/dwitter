@@ -4,18 +4,28 @@ import requests
 
 class Webhooks:
     @staticmethod
-    def send_discord_message(message):
-        if (not hasattr(settings, 'DISCORD_WEBHOOK')):
+    def send_discord_message(message, webhook=None):
+        webhook = webhook or getattr(settings, 'DISCORD_WEBHOOK', None)
+        if not webhook:
             return False  # No discord webhook set up
 
         post_data = {'content': message}
 
         try:
-            response = requests.post(settings.DISCORD_WEBHOOK, json=post_data)
+            response = requests.post(webhook, json=post_data)
             # Discord should return the success code 204
             return (response.status_code == 204)
         except Exception:
             return False  # Fail silently, webhooks will stop rather than breaking the site
+
+    @staticmethod
+    def theme_webhook():
+        """
+        Where a new theme of the month is announced: its own channel if
+        DISCORD_THEME_WEBHOOK is set, else the channel for new dweets
+        """
+        return (getattr(settings, 'DISCORD_THEME_WEBHOOK', None)
+                or getattr(settings, 'DISCORD_WEBHOOK', None))
 
     @staticmethod
     def new_dweet_notifications(dweet):
