@@ -1,3 +1,5 @@
+import re
+from django.contrib.staticfiles import finders
 from django.core.cache import caches
 from django.test import TransactionTestCase, Client
 from django.contrib.auth.models import User
@@ -51,6 +53,13 @@ class DweetTestCase(TransactionTestCase):
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
             self.assertNotIn('X-Frame-Options', response.headers)
+
+    def test_gif_worker_named_in_the_page_exists(self):
+        # The page loads the GIF encoder only when a recording starts, so a
+        # wrong path would go unnoticed until somebody records
+        page = self.client.get('/id/1').content.decode()
+        path = re.search(r"new Worker\('/static/([^'?]+)", page).group(1)
+        self.assertIsNotNone(finders.find(path))
 
 
 class FramingTestCase(TransactionTestCase):

@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+{% load compress %}{% load static %}
 <head>
   <style>
       * {
@@ -49,14 +50,117 @@
       var FPS = 60;
       var pauseTime = null;
       
-      var recording = false;
-      var rendering = false;
-      var encoder;
-      var gifCanvas = document.createElement("canvas");
-      var gifctx;
+      // Set when a GIF recording starts. A few old dweets read `username`.
       var dweetId;
       var username;
-      var minGIFWidth = 640;
+
+      // GIF recording. The state is in a closure because dweets may overwrite
+      // any global. The encoder is a worker, loaded when a recording starts.
+      const __gif = (function () {
+        // Every third frame of the 60 per second is 20 per second: 50 ms per
+        // GIF frame. A GIF counts in hundredths of a second, so 30 per second
+        // (33.3 ms) would play at the wrong speed.
+        var EVERY = 3;
+        var MAX_FRAMES = 300; // 15 seconds, about 1 MB of memory per frame
+        var MAX_WIDTH = 960;
+        var MIN_WIDTH = 640;
+        var worker = null;
+        var capturing = false;
+        var id, ticks, canvas, ctx, label;
+
+        function finished() {
+          abort();
+          window.top.postMessage({ msg: "finished", dweetId: id }, "*");
+        }
+
+        function abort() {
+          if (worker) {
+            worker.terminate();
+          }
+          worker = null;
+          capturing = false;
+        }
+
+        function save(gif) {
+          var a = document.createElement("a");
+          a.style.display = "none";
+          a.href = URL.createObjectURL(new Blob([gif], { type: "image/gif" }));
+          a.download = "dwitter-" + String(id).replace(/\W/g, "") + ".gif";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 60000);
+        }
+
+        return {
+          start: function (source, newId, newUsername) {
+            if (worker) {
+              return false;
+            }
+            id = dweetId = newId;
+            username = newUsername;
+            worker = new Worker('{% static "libs/gifrecorder.worker.js" %}?v=1');
+            worker.onmessage = function (event) {
+              if (event.data.gif) {
+                save(event.data.gif);
+              }
+              finished();
+            };
+            worker.onerror = finished;
+            canvas = document.createElement("canvas");
+            canvas.width = Math.min(MAX_WIDTH, Math.max(source.width, MIN_WIDTH));
+            canvas.height = canvas.width / 16 * 9;
+            ctx = canvas.getContext("2d", { willReadFrequently: true });
+            label = "dwitter.net/d/" + newId + "  \u00b7  u/" + newUsername;
+            ticks = 0;
+            capturing = true;
+            return true;
+          },
+          stop: function () {
+            if (!capturing) {
+              return false;
+            }
+            capturing = false;
+            worker.postMessage({ encode: true });
+            return true;
+          },
+          abort: abort,
+          // Called after every frame the dweet draws
+          capture: function (source) {
+            if (!capturing || ticks++ % EVERY) {
+              return;
+            }
+            var w = canvas.width, h = canvas.height;
+            ctx.fillStyle = "white";
+            ctx.fillRect(0, 0, w, h);
+            if (source.width && source.height) {
+              ctx.drawImage(source, 0, 0, w, w / source.width * source.height);
+            }
+
+            // Watermark: white on a dark plate, so it reads on any dweet
+            var size = Math.max(12, Math.round(h / 36));
+            ctx.font = "600 " + size + "px sans-serif";
+            ctx.textBaseline = "middle";
+            var plateWidth = ctx.measureText(label).width + size * 1.2;
+            var plateHeight = size * 1.7;
+            ctx.fillStyle = "rgba(0,0,0,.6)";
+            ctx.beginPath();
+            ctx.moveTo(w, h);
+            ctx.lineTo(w - plateWidth, h);
+            ctx.arcTo(w - plateWidth, h - plateHeight, w, h - plateHeight, size / 2);
+            ctx.lineTo(w, h - plateHeight);
+            ctx.fill();
+            ctx.fillStyle = "white";
+            ctx.fillText(label, w - plateWidth + size * .6, h - plateHeight / 2);
+
+            var frame = ctx.getImageData(0, 0, w, h).data.buffer;
+            worker.postMessage({ frame: frame, width: w, height: h, delay: EVERY * 100 / 60 }, [frame]);
+            if (ticks > (MAX_FRAMES - 1) * EVERY) {
+              this.stop();
+            }
+          }
+        };
+      })();
 
       var browserGlobals = null;
 
@@ -93,54 +197,18 @@
             setStatsVisibility(false);
             break;
           case "stopGifRecord":
-            if (recording) {
-              recording = false;
-              rendering = true;
-              encoder.render();
-              encoder.on("finished", function (blob) {
-                let a = document.createElement("a");
-                document.body.appendChild(a);
-                a.style.display = "none";
-                a.href = URL.createObjectURL(blob);
-                a.download = "dweet.gif";
-                a.click();
-                document.body.removeChild(a);
-                URL.revokeObjectURL(a.href);
-                window.top.postMessage({ msg: "finished", dweetId: dweetId }, "*");
-                rendering = false;
-              });
+            if (__gif.stop()) {
               time = 0;
               frame = 0;
             }
             break;
           case "abortGifProcessing":
-            if (rendering) {
-              encoder.abort();
-            }
+            __gif.abort();
             break;
         }
 
         if (event.data.msg == "startGifRecord") {
-          if (!recording) {
-            dweetId = event.data.dweetId;
-            username = event.data.username;
-            
-            recording = true;
-            var workerCount = 4;
-            var width = Math.max(__c.width, minGIFWidth);
-            if (typeof navigator.hardwareConcurrency !== "undefined")
-              workerCount = navigator.hardwareConcurrency;
-            encoder = new GIF({
-              workers: workerCount,
-              quality: 5,
-              workerScript: "/static/libs/gif.worker.js",
-              width: width,
-              height: width / 16 * 9,
-              background: ""
-            });
-            gifCanvas.width = width;
-            gifCanvas.height = width / 16 * 9;
-            gifctx = gifCanvas.getContext("2d");
+          if (__gif.start(__c, event.data.dweetId, event.data.username)) {
             time = 0;
             frame = 0;
           }
@@ -219,11 +287,8 @@
         document.getElementById('stats').style.visibility = visible ? 'visible' : 'hidden';
       }
     </script>
-    {% load compress %}
-    {% load static %}
     {% compress js %}
     <script src="{% static "libs/stats.min.js" %}"></script>
-    <script src="{% static "libs/gif.js" %}"></script>
     <script src="{% static "libs/loopbuster.js" %}"></script>
     {% endcompress %}
   </head>
@@ -311,33 +376,7 @@
         }
         userFunction(time);
         
-        if (recording && frame % 2 == 0) {
-          gifctx.fillStyle = "white";
-          gifctx.fillRect(0, 0, gifCanvas.width, gifCanvas.height);
-          
-          gifctx.drawImage(__c, 0, 0, gifCanvas.width, gifCanvas.width / __c.width * __c.height);
-          
-          gifctx.font = "20px sans-serif";
-          
-          gifctx.strokeStyle = "white";
-          gifctx.fillStyle = "black";
-          gifctx.miterLimit = 2;
-          gifctx.lineJoin = 'circle';
-          
-          gifctx.lineWidth = 3;
-          gifctx.strokeText("dwitter.net/d/" + dweetId, 3, gifCanvas.height - 16);
-          gifctx.lineWidth = 1;
-          gifctx.fillText("dwitter.net/d/" + dweetId, 3, gifCanvas.height - 16);
-          
-          var usernameWidth = gifctx.measureText("u/" + username).width;
-          
-          gifctx.lineWidth = 3;
-          gifctx.strokeText("u/" + username, gifCanvas.width - usernameWidth - 3, gifCanvas.height - 16);
-          gifctx.lineWidth = 1;
-          gifctx.fillText("u/" + username,  gifCanvas.width - usernameWidth - 3, gifCanvas.height - 16);
-          
-          encoder.addFrame(gifctx, { copy: true, delay: 1000 / 30 });
-        }
+        __gif.capture(__c);
         stats.end();
         displayError("");
       } catch (e) {
