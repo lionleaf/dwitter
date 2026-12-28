@@ -34,3 +34,13 @@ SITE_ID = 1
 #         'bucket_name': '',
 #     },
 # }
+
+# The weekly database backup (`manage.py backup_database`, run from cron).
+# The key only needs s3:PutObject on the bucket. BACKUP_PG_BIN is the directory
+# holding pg_dump and pg_restore, needed when the ones on the PATH are older
+# than the database server.
+# BACKUP_S3_BUCKET = 'my-bucket'
+# BACKUP_S3_REGION = 'us-east-1'
+# BACKUP_S3_ACCESS_KEY_ID = ''
+# BACKUP_S3_SECRET_ACCESS_KEY = ''
+# BACKUP_PG_BIN = '/home/me/opt/pgclient/bin'
