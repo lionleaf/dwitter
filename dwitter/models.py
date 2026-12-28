@@ -228,3 +228,45 @@ class Theme(models.Model):
     @classmethod
     def upcoming(cls):
         return cls.objects.filter(month__gt=cls.this_month())
+
+
+class ModeratorAction(models.Model):
+    """
+    A record of a moderator acting on content that is not their own.
+
+    Written by dwitter.moderation, in the same transaction as the action itself.
+    The people and the content are stored as plain ids and names, not as foreign
+    keys, so that a record stays as it was when the comment, the dweet or either
+    account is deleted or renamed later.
+    """
+    DELETED_DWEET = 'deleted_dweet'
+    DELETED_COMMENT = 'deleted_comment'
+    ACTIONS = (
+        (DELETED_DWEET, 'Deleted dweet'),
+        (DELETED_COMMENT, 'Deleted comment'),
+    )
+
+    time = models.DateTimeField(default=timezone.now, db_index=True)
+    action = models.CharField(max_length=30, choices=ACTIONS)
+    moderator_id = models.IntegerField()
+    moderator_username = models.CharField('moderator', max_length=150)
+    # The dweet that was acted on, or the dweet the comment was on
+    dweet_id = models.IntegerField(null=True, blank=True)
+    comment_id = models.IntegerField(null=True, blank=True)
+    # The author of the content when the action was taken
+    owner_id = models.IntegerField(null=True, blank=True)
+    owner_username = models.CharField('owner', max_length=150, blank=True)
+    # What was removed: the code of the dweet or the text of the comment,
+    # cut off at SNAPSHOT_LENGTH characters
+    snapshot = models.TextField(blank=True)
+
+    SNAPSHOT_LENGTH = 2000
+
+    class Meta:
+        ordering = ('-time', '-id')
+
+    def __str__(self):
+        target = 'd/%s' % self.dweet_id
+        if self.comment_id is not None:
+            target = 'c/%s on %s' % (self.comment_id, target)
+        return '%s: %s %s' % (self.moderator_username, self.get_action_display(), target)

@@ -1,7 +1,7 @@
 from django.test import Client, TransactionTestCase
 from django.contrib.auth.models import User
 from django.utils import timezone
-from dwitter.models import Comment, Dweet
+from dwitter.models import Comment, Dweet, ModeratorAction
 import json
 
 APIV2_PATH = '/apiv2beta'
@@ -269,6 +269,13 @@ class Api2DweetAndCommentDeletionTestCase(Api2BaseTestCase):
         self.assertEqual(response.status_code, 204)
         self.assertEqual(Dweet.objects.count(), 0)
 
+        # Only the moderator deleting someone else's dweet is a moderator action
+        logged = ModeratorAction.objects.get()
+        self.assertEqual(
+            (logged.action, logged.moderator_username, logged.dweet_id, logged.comment_id,
+             logged.owner_id, logged.owner_username, logged.snapshot),
+            ('deleted_dweet', 'mod', 2, None, self.user2.id, self.user2.username, 'dweet code'))
+
     def test_comment_deletion(self):
         self.comment1 = Comment.objects.create(id=1,
                                                posted=timezone.now(),
@@ -277,6 +284,7 @@ class Api2DweetAndCommentDeletionTestCase(Api2BaseTestCase):
         self.comment2 = Comment.objects.create(id=2,
                                                posted=timezone.now(),
                                                reply_to=self.dweet1,
+                                               text='spam',
                                                author=self.user2)
         self.commentMod = Comment.objects.create(id=3,
                                                  posted=timezone.now(),
@@ -315,3 +323,10 @@ class Api2DweetAndCommentDeletionTestCase(Api2BaseTestCase):
             f'{APIV2_PATH}/comments/{str(self.commentMod.id)}/', HTTP_AUTHORIZATION=self.authMod)
         self.assertEqual(response.status_code, 204)
         self.assertEqual(Comment.objects.count(), 0)
+
+        # Only the moderator deleting someone else's comment is a moderator action
+        logged = ModeratorAction.objects.get()
+        self.assertEqual(
+            (logged.action, logged.moderator_username, logged.dweet_id, logged.comment_id,
+             logged.owner_username, logged.snapshot),
+            ('deleted_comment', 'mod', self.dweet1.id, 2, self.user2.username, 'spam'))

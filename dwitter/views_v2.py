@@ -22,6 +22,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.generics import GenericAPIView, get_object_or_404
 from rest_framework.views import APIView
 
+from dwitter import moderation
 from dwitter.webhooks import Webhooks
 from dwitter.models import Comment, Dweet, Hashtag, Theme
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
@@ -246,7 +247,7 @@ class DweetViewSet(mixins.RetrieveModelMixin,
         # Only allow deletion of own dweets
         # unless the deleter is a mod
         if request.user == dweet.author or request.user.is_staff:
-            dweet.delete()
+            moderation.delete_dweet(dweet, request.user)
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         raise PermissionDenied()
@@ -317,7 +318,7 @@ class CommentViewSet(viewsets.GenericViewSet,
         # Only allow deletion of own dweets
         # unless the deleter is a mod
         if request.user == comment.author or request.user.is_staff:
-            comment.delete()
+            moderation.delete_comment(comment, request.user)
             return Response(status=status.HTTP_204_NO_CONTENT)
 
         raise PermissionDenied()
