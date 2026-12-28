@@ -1,7 +1,9 @@
 import logging
 import re
+from threading import Thread
+from django.core import signing
 from django.core.validators import RegexValidator
-from django.db import models, transaction
+from django.db import connection, models, transaction
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.contrib.auth import get_user_model
@@ -319,6 +321,68 @@ class Notification(models.Model):
         return '%s: %s by %s on d/%s' % (
             self.recipient.username, self.kind, self.actor.username, self.dweet_id)
 
+    def sentence(self):
+        """ What happened, as told to the recipient in a push message or an email """
+        return 'u/%s %s d/%s' % (self.actor.username, {
+            self.COMMENT: 'commented on your dweet',
+            self.MENTION: 'mentioned you on',
+            self.REMIX: 'remixed your dweet as',
+        }[self.kind], self.dweet_id)
+
+    def url(self):
+        return 'https://www.dwitter.net/d/%s' % self.dweet_id
+
+
+class NotificationSettings(models.Model):
+    """
+    How a user wants to hear of notifications besides the bell on the site.
+    Nobody has a row until they change a setting: everything is off by default.
+    """
+    user = models.OneToOneField(User, on_delete=models.CASCADE,
+                                related_name='notification_settings')
+    email_digest = models.BooleanField(default=False)
+    # The id of the newest notification that needs no email any more: it has been
+    # in a digest, or it was there before the digest was switched on
+    digested_up_to = models.IntegerField(default=0)
+
+    class Meta:
+        verbose_name_plural = 'notification settings'
+
+    UNSUBSCRIBE_SALT = 'notification-digest-unsubscribe'
+
+    def __str__(self):
+        return self.user.username
+
+    @classmethod
+    def unsubscribe_url(cls, user):
+        """ A link that stops the emails without logging in, for the foot of each one """
+        return 'https://www.dwitter.net/apiv2beta/notifications/unsubscribe/?token=%s' % (
+            signing.dumps(user.id, salt=cls.UNSUBSCRIBE_SALT))
+
+    @classmethod
+    def user_id_from_unsubscribe_token(cls, token):
+        try:
+            return signing.loads(token, salt=cls.UNSUBSCRIBE_SALT)
+        except signing.BadSignature:
+            return None
+
+
+class PushSubscription(models.Model):
+    """
+    A browser that asked for push notifications for a user: the address at the
+    push service of its vendor, and the two keys to encrypt messages for it.
+    """
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='push_subscriptions')
+    endpoint = models.CharField(max_length=1000, unique=True)
+    p256dh = models.CharField(max_length=200)
+    auth = models.CharField(max_length=100)
+    created = models.DateTimeField(default=timezone.now)
+
+    MAX_PER_USER = 10
+
+    def __str__(self):
+        return '%s at %s' % (self.user.username, self.endpoint[:40])
+
 
 # A reference to a user in a comment, as the site links it: u/name
 MENTION_PATTERN = re.compile(r'(?:^|[^a-zA-Z\d])u/(?P<username>[\w.@+-]+)')
@@ -337,14 +401,56 @@ def _notify(recipient_ids_and_kinds, actor, dweet, comment=None):
             active = set(User.objects.filter(
                 id__in=recipient_ids_and_kinds.keys(), is_active=True
             ).values_list('id', flat=True))
-            Notification.objects.bulk_create([
+            notifications = Notification.objects.bulk_create([
                 Notification(recipient_id=recipient_id, kind=kind, actor=actor,
                              dweet=dweet, comment=comment)
                 for recipient_id, kind in recipient_ids_and_kinds.items()
                 if recipient_id in active and recipient_id != actor.id
             ])
+            _push(notifications)
     except Exception:
         logger.exception('Could not store notifications for d/%s', dweet.id)
+
+
+def _push(notifications):
+    """
+    Send the notifications to the browsers that subscribed to push messages. It
+    happens after the response to the user, in a thread: the push services are
+    other people's servers, and nobody should wait for them to post a comment.
+    """
+    from dwitter import webpush
+
+    if not notifications or not webpush.is_configured():
+        return
+    messages = [
+        (subscription.id, subscription.endpoint, subscription.p256dh, subscription.auth, {
+            'title': 'Dwitter',
+            'body': notification.sentence(),
+            'url': notification.url(),
+            'tag': 'notification-%s' % notification.id,
+        })
+        for notification in notifications
+        for subscription in PushSubscription.objects.filter(user_id=notification.recipient_id)
+    ]
+    if not messages:
+        return
+
+    def send():
+        gone = []
+        for subscription_id, endpoint, p256dh, auth, message in messages:
+            try:
+                if webpush.send(endpoint, p256dh, auth, message) in (404, 410):
+                    gone.append(subscription_id)
+            except Exception:
+                logger.exception('Could not send a push message')
+        if gone:
+            # The browser no longer wants them, or the user took the permission away
+            try:
+                PushSubscription.objects.filter(id__in=gone).delete()
+            finally:
+                connection.close()
+
+    transaction.on_commit(lambda: Thread(target=send, daemon=True).start())
 
 
 @receiver(post_save, sender=Comment, dispatch_uid="notify_about_comment")

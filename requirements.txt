@@ -1,5 +1,6 @@
 python-dateutil==2.9.0.post0
 boto3==1.45.8
+cryptography==51.0.1
 django-anymail==15.3
 django-compressor==4.7.0
 django-cors-headers==4.9.0
