@@ -4,6 +4,7 @@ from dateutil.parser import parse
 from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
+from django.http import HttpResponse
 
 from django.db.models import BooleanField, Count, Prefetch, Q, Sum, Value
 from django.db.models.expressions import Exists, OuterRef
@@ -22,9 +23,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.generics import GenericAPIView, get_object_or_404
 from rest_framework.views import APIView
 
-from dwitter import moderation
+from dwitter import moderation, webpush
 from dwitter.webhooks import Webhooks
 from dwitter.models import Comment, Dweet, Hashtag, Notification, Theme
+from dwitter.models import NotificationSettings, PushSubscription
 from dwitter.templatetags.to_gravatar_url import to_gravatar_url
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
 from dwitter.serializers_v2 import SetEmailSerializer, SetPasswordSerializer
@@ -584,3 +586,123 @@ class NotificationsAPI(APIView):
         # Somebody else's notification is simply not found here
         Notification.objects.filter(recipient=request.user, id=pk).delete()
         return Response({'unread_count': self.unread_count(request)})
+
+
+class NotificationSettingsAPI(APIView):
+    """
+    How the logged-in user wants to hear of notifications besides the bell.
+
+    GET  notifications/settings/   {"email_digest", "has_email", "push_public_key"}
+    POST notifications/settings/   {"email_digest": true or false}
+
+    push_public_key is null when the server has no keys for push messages.
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def get(self, request):
+        settings_of_user = NotificationSettings.objects.filter(user=request.user).first()
+        return Response({
+            'email_digest': bool(settings_of_user and settings_of_user.email_digest),
+            'has_email': bool(request.user.email),
+            'push_public_key': webpush.public_key(),
+        })
+
+    def post(self, request):
+        email_digest = request.data.get('email_digest')
+        if not isinstance(email_digest, bool):
+            raise ValidationError('email_digest must be true or false')
+        if email_digest and not request.user.email:
+            raise ValidationError('Set an email address first')
+
+        settings_of_user, _ = NotificationSettings.objects.get_or_create(user=request.user)
+        if email_digest and not settings_of_user.email_digest:
+            # The emails are about what happens from now on
+            newest = Notification.objects.filter(recipient=request.user).first()
+            settings_of_user.digested_up_to = newest.id if newest else 0
+        settings_of_user.email_digest = email_digest
+        settings_of_user.save()
+        return self.get(request)
+
+
+class PushSubscriptionsAPI(APIView):
+    """
+    The browsers that get push messages for the logged-in user.
+
+    POST notifications/push/subscribe/    {"endpoint", "keys": {"p256dh", "auth"}},
+                                          which is what the browser hands out
+    POST notifications/push/unsubscribe/  {"endpoint"}
+    """
+    permission_classes = (IsAuthenticated,)
+
+    def post(self, request, action):
+        endpoint = request.data.get('endpoint')
+        if not isinstance(endpoint, str):
+            raise ValidationError('endpoint is missing')
+
+        if action == 'unsubscribe':
+            PushSubscription.objects.filter(user=request.user, endpoint=endpoint).delete()
+            return Response({'subscribed': False})
+
+        if not webpush.is_configured():
+            raise ValidationError('Push messages are not set up on this server')
+        keys = request.data.get('keys')
+        keys = keys if isinstance(keys, dict) else {}
+        p256dh, auth = keys.get('p256dh'), keys.get('auth')
+        fields = PushSubscription._meta
+        if (not isinstance(p256dh, str) or not isinstance(auth, str)
+                or len(endpoint) > fields.get_field('endpoint').max_length
+                or len(p256dh) > fields.get_field('p256dh').max_length
+                or len(auth) > fields.get_field('auth').max_length
+                or not webpush.is_push_service(endpoint)):
+            raise ValidationError('Not a push subscription of a known browser')
+        try:
+            webpush.encrypt(b'', p256dh, auth)
+        except Exception:
+            raise ValidationError('The keys of the subscription are not valid')
+
+        # A browser has one subscription. It follows whoever is logged in there.
+        PushSubscription.objects.update_or_create(
+            endpoint=endpoint, defaults={'user': request.user, 'p256dh': p256dh, 'auth': auth})
+        too_many = PushSubscription.objects.filter(user=request.user).order_by(
+            '-id').values_list('id', flat=True)[PushSubscription.MAX_PER_USER:]
+        PushSubscription.objects.filter(id__in=list(too_many)).delete()
+        return Response({'subscribed': True})
+
+
+class DigestUnsubscribeAPI(APIView):
+    """
+    The link at the foot of the notification emails. It works without logging in.
+    Opening it shows a button, and the button (a POST) stops the emails: programs
+    that open the links in an email to check them should not unsubscribe anybody.
+    Mail programs with their own unsubscribe button send the POST directly.
+    """
+    authentication_classes = ()
+    permission_classes = (AllowAny,)
+
+    PAGE = ('<!doctype html><meta charset="utf-8"><meta name="viewport" '
+            'content="width=device-width"><title>Dwitter emails</title>'
+            '<body style="font-family: sans-serif; max-width: 30em; margin: 3em auto; '
+            'padding: 0 1em">%s<p><a href="https://www.dwitter.net/">Dwitter</a></p>')
+
+    def page(self, content, status_code=200):
+        return HttpResponse(self.PAGE % content, status=status_code)
+
+    def user_id(self, request):
+        return NotificationSettings.user_id_from_unsubscribe_token(
+            request.query_params.get('token', ''))
+
+    def get(self, request):
+        if self.user_id(request) is None:
+            return self.page('<p>This link is not valid.</p>', 400)
+        return self.page(
+            '<p>Stop the emails about notifications on Dwitter?</p>'
+            '<form method="post"><button style="font-size: 1em; padding: 0.5em 1em">'
+            'Stop the emails</button></form>')
+
+    def post(self, request):
+        user_id = self.user_id(request)
+        if user_id is None:
+            return self.page('<p>This link is not valid.</p>', 400)
+        NotificationSettings.objects.filter(user_id=user_id).update(email_digest=False)
+        return self.page('<p>Done. You will get no more emails about notifications. '
+                         'You can switch them on again in your settings.</p>')

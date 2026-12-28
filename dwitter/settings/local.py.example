@@ -44,3 +44,11 @@ SITE_ID = 1
 # BACKUP_S3_ACCESS_KEY_ID = ''
 # BACKUP_S3_SECRET_ACCESS_KEY = ''
 # BACKUP_PG_BIN = '/home/me/opt/pgclient/bin'
+
+# Browser push notifications. Make the key pair once with
+# `manage.py webpush_keys` and keep it: browsers subscribe to this pair.
+# Without the keys, push is switched off. The subject is a contact address
+# for the push services, a mailto: or https: address.
+# WEBPUSH_VAPID_PRIVATE_KEY = ''
+# WEBPUSH_VAPID_PUBLIC_KEY = ''
+# WEBPUSH_VAPID_SUBJECT = 'mailto:me@example.com'
