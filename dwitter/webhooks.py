@@ -4,12 +4,14 @@ import requests
 
 class Webhooks:
     @staticmethod
-    def send_discord_message(message, webhook=None):
+    def send_discord_message(message, webhook=None, link_previews=True):
         webhook = webhook or getattr(settings, 'DISCORD_WEBHOOK', None)
         if not webhook:
             return False  # No discord webhook set up
 
         post_data = {'content': message}
+        if not link_previews:
+            post_data['flags'] = 4  # Discord's SUPPRESS_EMBEDS
 
         try:
             response = requests.post(webhook, json=post_data)
@@ -35,7 +37,7 @@ class Webhooks:
                '[d/%d](https://www.dwitter.net/d/%s):\n```js\n%s\n```' %
                (dweet.id, dweet.id, dweet.code))
 
-        Webhooks.send_discord_message(msg)
+        Webhooks.send_discord_message(msg, link_previews=False)
 
     @staticmethod
     def send_mod_chat_message(message):
