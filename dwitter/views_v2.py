@@ -515,7 +515,10 @@ class NotificationsAPI(APIView):
 
     GET  notifications/               the newest ones (?limit, ?offset), with unread_count
     GET  notifications/unread_count/  only the count, for the badge
-    POST notifications/mark_read/     mark as read; {"up_to": id} leaves newer ones unread
+    POST notifications/mark_read/     mark as read; {"up_to": id} leaves newer ones unread,
+                                      {"id": id} marks only that one
+    POST notifications/clear/         delete them; {"up_to": id} keeps newer ones
+    DELETE notifications/<id>/        delete one
     """
     permission_classes = (IsAuthenticated,)
     MAX_LIMIT = 50
@@ -524,10 +527,10 @@ class NotificationsAPI(APIView):
     def unread_count(self, request):
         return Notification.objects.filter(recipient=request.user, read=False).count()
 
-    def get(self, request, action=None):
+    def get(self, request, action=None, pk=None):
         if action == 'unread_count':
             return Response({'unread_count': self.unread_count(request)})
-        if action is not None:
+        if action is not None or pk is not None:
             return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
         try:
@@ -556,16 +559,28 @@ class NotificationsAPI(APIView):
             } for notification in notifications],
         })
 
-    def post(self, request, action=None):
-        if action != 'mark_read':
+    def post(self, request, action=None, pk=None):
+        if action not in ('mark_read', 'clear'):
             return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
-        unread = Notification.objects.filter(recipient=request.user, read=False)
-        up_to = request.data.get('up_to')
-        if up_to is not None:
-            try:
-                unread = unread.filter(id__lte=int(up_to))
-            except (TypeError, ValueError):
-                raise ValidationError('up_to must be a notification id')
-        unread.update(read=True)
+        notifications = Notification.objects.filter(recipient=request.user)
+        try:
+            if request.data.get('up_to') is not None:
+                notifications = notifications.filter(id__lte=int(request.data['up_to']))
+            if request.data.get('id') is not None:
+                notifications = notifications.filter(id=int(request.data['id']))
+        except (TypeError, ValueError):
+            raise ValidationError('up_to and id must be notification ids')
+
+        if action == 'clear':
+            notifications.delete()
+        else:
+            notifications.filter(read=False).update(read=True)
+        return Response({'unread_count': self.unread_count(request)})
+
+    def delete(self, request, action=None, pk=None):
+        if pk is None:
+            return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+        # Somebody else's notification is simply not found here
+        Notification.objects.filter(recipient=request.user, id=pk).delete()
         return Response({'unread_count': self.unread_count(request)})
