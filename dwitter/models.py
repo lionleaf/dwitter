@@ -11,7 +11,7 @@ from django.contrib.auth.models import User
 from django.dispatch import receiver
 from django.db.models.signals import pre_delete, post_save, m2m_changed
 from math import log
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from .utils import length_of_code
 
@@ -340,10 +340,22 @@ class NotificationSettings(models.Model):
     """
     user = models.OneToOneField(User, on_delete=models.CASCADE,
                                 related_name='notification_settings')
-    email_digest = models.BooleanField(default=False)
-    # The id of the newest notification that needs no email any more: it has been
-    # in a digest, or it was there before the digest was switched on
-    digested_up_to = models.IntegerField(default=0)
+    NONE = 'none'
+    INSTANTLY = 'instantly'
+    DAILY = 'daily'
+    WEEKLY = 'weekly'
+    EMAIL_CHOICES = [(NONE, 'None'), (INSTANTLY, 'Instantly'), (DAILY, 'Daily'),
+                     (WEEKLY, 'Weekly')]
+    # At most this many notifications a day lead to an email right away, over all
+    # users: a stop in case something goes very wrong
+    MAX_INSTANT_EMAILS_A_DAY = 200
+
+    email = models.CharField(max_length=10, choices=EMAIL_CHOICES, default=NONE)
+    # The id of the newest notification that needs no daily or weekly email any
+    # more: it has been in one, or it was there when the user last chose
+    emailed_up_to = models.IntegerField(default=0)
+    # When the last daily or weekly email went out, or when the user last chose
+    last_emailed = models.DateTimeField(default=timezone.now)
 
     class Meta:
         verbose_name_plural = 'notification settings'
@@ -407,37 +419,35 @@ def _notify(recipient_ids_and_kinds, actor, dweet, comment=None):
                 for recipient_id, kind in recipient_ids_and_kinds.items()
                 if recipient_id in active and recipient_id != actor.id
             ])
-            _push(notifications)
+            _deliver(notifications)
     except Exception:
         logger.exception('Could not store notifications for d/%s', dweet.id)
 
 
-def _push(notifications):
+def _deliver(notifications):
     """
-    Send the notifications to the browsers that subscribed to push messages. It
-    happens after the response to the user, in a thread: the push services are
-    other people's servers, and nobody should wait for them to post a comment.
+    Send the notifications to the browsers that subscribed to push messages, and
+    by email to the users who want an email right away. It happens after the
+    response to the user, in a thread: the push and mail services are other
+    people's servers, and nobody should wait for them to post a comment.
     """
-    from dwitter import webpush
-
-    if not notifications or not webpush.is_configured():
+    if not notifications:
         return
-    messages = [
-        (subscription.id, subscription.endpoint, subscription.p256dh, subscription.auth, {
-            'title': 'Dwitter',
-            'body': notification.sentence(),
-            'url': notification.url(),
-            'tag': 'notification-%s' % notification.id,
-        })
-        for notification in notifications
-        for subscription in PushSubscription.objects.filter(user_id=notification.recipient_id)
-    ]
-    if not messages:
+    pushes = _push_messages(notifications)
+    emails = _instant_emails(notifications)
+    if not pushes and not emails:
         return
 
     def send():
+        from dwitter import webpush
+
+        for email in emails:
+            try:
+                email.send()
+            except Exception:
+                logger.exception('Could not send a notification email')
         gone = []
-        for subscription_id, endpoint, p256dh, auth, message in messages:
+        for subscription_id, endpoint, p256dh, auth, message in pushes:
             try:
                 if webpush.send(endpoint, p256dh, auth, message) in (404, 410):
                     gone.append(subscription_id)
@@ -451,6 +461,59 @@ def _push(notifications):
                 connection.close()
 
     transaction.on_commit(lambda: Thread(target=send, daemon=True).start())
+
+
+def _push_messages(notifications):
+    from dwitter import webpush
+
+    if not webpush.is_configured():
+        return []
+    return [
+        (subscription.id, subscription.endpoint, subscription.p256dh, subscription.auth, {
+            'title': 'Dwitter',
+            'body': notification.sentence(),
+            'url': notification.url(),
+            'tag': 'notification-%s' % notification.id,
+        })
+        for notification in notifications
+        for subscription in PushSubscription.objects.filter(user_id=notification.recipient_id)
+    ]
+
+
+def _instant_emails(notifications):
+    """
+    The emails for the recipients who want one right away. A dweet leads to one
+    email only, until the recipient has seen its notifications on the site: a
+    busy thread should not be an email for every comment.
+    """
+    from dwitter import notification_email
+
+    wanted = {
+        settings_of_user.user_id: settings_of_user
+        for settings_of_user in NotificationSettings.objects.filter(
+            user_id__in=[notification.recipient_id for notification in notifications],
+            email=NotificationSettings.INSTANTLY,
+        ).exclude(user__email='').select_related('user')
+    }
+    if not wanted:
+        return []
+    today = Notification.objects.filter(
+        created__gt=timezone.now() - timedelta(days=1),
+        recipient__notification_settings__email=NotificationSettings.INSTANTLY).count()
+    if today > NotificationSettings.MAX_INSTANT_EMAILS_A_DAY:
+        logger.warning('Too many instant notification emails today, not sending more')
+        return []
+    emails = []
+    for notification in notifications:
+        settings_of_user = wanted.get(notification.recipient_id)
+        if not settings_of_user:
+            continue
+        waiting = Notification.objects.filter(
+            recipient_id=notification.recipient_id, dweet_id=notification.dweet_id,
+            read=False, id__gt=settings_of_user.emailed_up_to, id__lt=notification.id)
+        if not waiting.exists():
+            emails.append(notification_email.message(settings_of_user.user, [notification], 1))
+    return emails
 
 
 @receiver(post_save, sender=Comment, dispatch_uid="notify_about_comment")
