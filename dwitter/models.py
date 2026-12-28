@@ -1,3 +1,4 @@
+import logging
 import re
 from django.core.validators import RegexValidator
 from django.db import models, transaction
@@ -11,6 +12,8 @@ from math import log
 from datetime import datetime
 
 from .utils import length_of_code
+
+logger = logging.getLogger(__name__)
 
 
 def get_sentinel_user():
@@ -81,6 +84,8 @@ class Dweet(models.Model):
     def delete(self):
         self.deleted = True
         self.save()
+        # Nobody should be led to a dweet that is gone
+        Notification.objects.filter(dweet=self).delete()
 
     def save(self, *args, **kwargs):
         self.calculate_hotness((self.pk is None))
@@ -270,3 +275,106 @@ class ModeratorAction(models.Model):
         if self.comment_id is not None:
             target = 'c/%s on %s' % (self.comment_id, target)
         return '%s: %s %s' % (self.moderator_username, self.get_action_display(), target)
+
+
+class Notification(models.Model):
+    """
+    Something that happened which a user is told about: a comment on their dweet, a
+    comment that mentions them, or a remix of their dweet.
+
+    One row per recipient per event, written when the event happens (see the
+    receivers below). Rows go away with the comment, dweet or user they are about,
+    and prune_notifications removes old ones.
+    """
+    COMMENT = 'comment'
+    MENTION = 'mention'
+    REMIX = 'remix'
+    KINDS = (
+        (COMMENT, 'Commented on your dweet'),
+        (MENTION, 'Mentioned you in a comment'),
+        (REMIX, 'Remixed your dweet'),
+    )
+
+    recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
+    kind = models.CharField(max_length=20, choices=KINDS)
+    # Who did it
+    actor = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    # The dweet to open: the one commented on, or for a remix the new dweet
+    dweet = models.ForeignKey(Dweet, on_delete=models.CASCADE, related_name='+')
+    comment = models.ForeignKey(Comment, on_delete=models.CASCADE, related_name='+',
+                                null=True, blank=True)
+    created = models.DateTimeField(default=timezone.now)
+    read = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ('-id',)
+        indexes = [
+            models.Index(fields=['recipient', '-id'], name='notification_list_idx'),
+            # Counting the unread ones happens on every page a logged-in user loads
+            models.Index(fields=['recipient'], condition=models.Q(read=False),
+                         name='notification_unread_idx'),
+        ]
+
+    def __str__(self):
+        return '%s: %s by %s on d/%s' % (
+            self.recipient.username, self.kind, self.actor.username, self.dweet_id)
+
+
+# A reference to a user in a comment, as the site links it: u/name
+MENTION_PATTERN = re.compile(r'(?:^|[^a-zA-Z\d])u/(?P<username>[\w.@+-]+)')
+# A comment cannot be used to notify a crowd
+MAX_MENTIONS = 5
+
+
+def _notify(recipient_ids_and_kinds, actor, dweet, comment=None):
+    """
+    Store the notifications. A failure here is logged and otherwise ignored: a
+    notification is never a reason to refuse a comment or a dweet.
+    """
+    try:
+        # A savepoint, so that an error does not break the transaction of the caller
+        with transaction.atomic():
+            active = set(User.objects.filter(
+                id__in=recipient_ids_and_kinds.keys(), is_active=True
+            ).values_list('id', flat=True))
+            Notification.objects.bulk_create([
+                Notification(recipient_id=recipient_id, kind=kind, actor=actor,
+                             dweet=dweet, comment=comment)
+                for recipient_id, kind in recipient_ids_and_kinds.items()
+                if recipient_id in active and recipient_id != actor.id
+            ])
+    except Exception:
+        logger.exception('Could not store notifications for d/%s', dweet.id)
+
+
+@receiver(post_save, sender=Comment, dispatch_uid="notify_about_comment")
+def notify_about_comment(sender, instance, created, **kwargs):
+    if not created:
+        return
+    dweet = instance.reply_to
+    recipients = {}
+
+    names = []
+    for name in MENTION_PATTERN.findall(instance.text):
+        # "thanks u/name." ends a sentence; a name may also really end in a dot
+        names += [name, name.rstrip('.')]
+    if names:
+        mentioned = User.objects.filter(username__in=names).values_list('id', flat=True)
+        for user_id in list(mentioned)[:MAX_MENTIONS]:
+            recipients[user_id] = Notification.MENTION
+
+    # The author of the dweet hears about the comment as a comment, mentioned or not
+    if dweet.author_id:
+        recipients[dweet.author_id] = Notification.COMMENT
+
+    _notify(recipients, instance.author, dweet, instance)
+
+
+@receiver(post_save, sender=Dweet, dispatch_uid="notify_about_remix")
+def notify_about_remix(sender, instance, created, **kwargs):
+    if not created or not instance.reply_to_id or not instance.author_id:
+        return
+    original_author_id = Dweet.with_deleted.filter(
+        id=instance.reply_to_id).values_list('author_id', flat=True).first()
+    if original_author_id:
+        _notify({original_author_id: Notification.REMIX}, instance.author, instance)

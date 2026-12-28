@@ -24,7 +24,8 @@ from rest_framework.views import APIView
 
 from dwitter import moderation
 from dwitter.webhooks import Webhooks
-from dwitter.models import Comment, Dweet, Hashtag, Theme
+from dwitter.models import Comment, Dweet, Hashtag, Notification, Theme
+from dwitter.templatetags.to_gravatar_url import to_gravatar_url
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
 from dwitter.serializers_v2 import SetEmailSerializer, SetPasswordSerializer
 from dwitter.utils import length_of_code
@@ -506,3 +507,65 @@ class HashtagsAPI(APIView):
         response = Response(matches)
         response['Cache-Control'] = 'public, max-age=%d' % HASHTAG_CACHE_TTL
         return response
+
+
+class NotificationsAPI(APIView):
+    """
+    The notifications of the logged-in user.
+
+    GET  notifications/               the newest ones (?limit, ?offset), with unread_count
+    GET  notifications/unread_count/  only the count, for the badge
+    POST notifications/mark_read/     mark as read; {"up_to": id} leaves newer ones unread
+    """
+    permission_classes = (IsAuthenticated,)
+    MAX_LIMIT = 50
+    TEXT_LENGTH = 140
+
+    def unread_count(self, request):
+        return Notification.objects.filter(recipient=request.user, read=False).count()
+
+    def get(self, request, action=None):
+        if action == 'unread_count':
+            return Response({'unread_count': self.unread_count(request)})
+        if action is not None:
+            return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+        try:
+            limit = min(max(int(request.query_params.get('limit', 20)), 1), self.MAX_LIMIT)
+            offset = max(int(request.query_params.get('offset', 0)), 0)
+        except ValueError:
+            raise ValidationError('limit and offset must be numbers')
+
+        notifications = Notification.objects.filter(recipient=request.user).select_related(
+            'actor', 'comment')[offset:offset + limit]
+        return Response({
+            'unread_count': self.unread_count(request),
+            'results': [{
+                'id': notification.id,
+                'kind': notification.kind,
+                'actor': {
+                    'username': notification.actor.username,
+                    'avatar': to_gravatar_url(notification.actor.email),
+                },
+                'dweet_id': notification.dweet_id,
+                'comment_id': notification.comment_id,
+                'text': (notification.comment.text[:self.TEXT_LENGTH]
+                         if notification.comment else ''),
+                'created': notification.created,
+                'read': notification.read,
+            } for notification in notifications],
+        })
+
+    def post(self, request, action=None):
+        if action != 'mark_read':
+            return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
+
+        unread = Notification.objects.filter(recipient=request.user, read=False)
+        up_to = request.data.get('up_to')
+        if up_to is not None:
+            try:
+                unread = unread.filter(id__lte=int(up_to))
+            except (TypeError, ValueError):
+                raise ValidationError('up_to must be a notification id')
+        unread.update(read=True)
+        return Response({'unread_count': self.unread_count(request)})
