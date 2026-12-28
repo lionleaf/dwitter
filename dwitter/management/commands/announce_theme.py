@@ -28,8 +28,9 @@ class Command(BaseCommand):
         if theme.announced:
             return
 
-        sent = Webhooks.send_discord_message(self.announcement(theme))
-        if not sent and hasattr(settings, 'DISCORD_WEBHOOK'):
+        webhook = Webhooks.theme_webhook()
+        sent = Webhooks.send_discord_message(self.announcement(theme), webhook)
+        if not sent and webhook:
             # Discord did not take it: leave the theme unannounced and try again tomorrow
             self.stderr.write('Could not announce #%s on Discord' % theme.hashtag)
             return
