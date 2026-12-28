@@ -53,3 +53,23 @@ def message(user, notifications, count):
             'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
         },
     )
+
+
+def confirmation(user):
+    """ The email that asks the user whether this address is theirs """
+    return EmailMessage(
+        subject='Is this your email address on Dwitter?',
+        body='\n'.join([
+            'Hi u/%s,' % user.username,
+            '',
+            'You asked to get your Dwitter notifications by email. To confirm that',
+            'this is your address, open this link and press the button:',
+            '',
+            NotificationSettings.confirm_url(user),
+            '',
+            'The link works for %d days. If this was not you, ignore this email:' % (
+                NotificationSettings.CONFIRM_DAYS),
+            'no notifications are sent to an address that is not confirmed.',
+        ]),
+        to=[user.email],
+    )

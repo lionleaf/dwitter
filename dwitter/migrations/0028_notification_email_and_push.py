@@ -21,6 +21,8 @@ class Migration(migrations.Migration):
                 ('email', models.CharField(choices=[('none', 'None'), ('instantly', 'Instantly'), ('daily', 'Daily'), ('weekly', 'Weekly')], default='none', max_length=10)),
                 ('emailed_up_to', models.IntegerField(default=0)),
                 ('last_emailed', models.DateTimeField(default=django.utils.timezone.now)),
+                ('confirmed_email', models.CharField(blank=True, default='', max_length=254)),
+                ('confirmation_sent', models.DateTimeField(blank=True, null=True)),
                 ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='notification_settings', to=settings.AUTH_USER_MODEL)),
             ],
             options={

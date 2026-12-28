@@ -5,6 +5,7 @@ from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.cache import cache, caches
 from django.http import HttpResponse
+from django.utils.html import escape
 
 from django.db.models import BooleanField, Count, Prefetch, Q, Sum, Value
 from django.db.models.expressions import Exists, OuterRef
@@ -23,7 +24,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.generics import GenericAPIView, get_object_or_404
 from rest_framework.views import APIView
 
-from dwitter import moderation, webpush
+from dwitter import moderation, notification_email, webpush
 from dwitter.webhooks import Webhooks
 from dwitter.models import Comment, Dweet, Hashtag, Notification, Theme
 from dwitter.models import NotificationSettings, PushSubscription
@@ -592,18 +593,26 @@ class NotificationSettingsAPI(APIView):
     """
     How the logged-in user wants to hear of notifications besides the bell.
 
-    GET  notifications/settings/   {"email", "has_email", "push_public_key"}
+    GET  notifications/settings/   {"email", "has_email", "email_confirmed",
+                                    "push_public_key"}
     POST notifications/settings/   {"email": "none", "instantly", "daily" or "weekly"}
+
+    Notifications are only mailed to an address the user has confirmed. Choosing
+    emails with an unconfirmed address saves the choice and sends an email with a
+    link to confirm it; posting the same choice again sends that email again, at
+    most once an hour.
 
     push_public_key is null when the server has no keys for push messages.
     """
     permission_classes = (IsAuthenticated,)
+    CONFIRMATION_EVERY = datetime.timedelta(hours=1)
 
     def get(self, request):
         settings_of_user = NotificationSettings.objects.filter(user=request.user).first()
         return Response({
             'email': settings_of_user.email if settings_of_user else NotificationSettings.NONE,
             'has_email': bool(request.user.email),
+            'email_confirmed': bool(settings_of_user and settings_of_user.can_email()),
             'push_public_key': webpush.public_key(),
         })
 
@@ -621,7 +630,20 @@ class NotificationSettingsAPI(APIView):
             settings_of_user.emailed_up_to = newest.id if newest else 0
             settings_of_user.last_emailed = timezone.now()
         settings_of_user.email = email
-        settings_of_user.save()
+        now = timezone.now()
+        if (email != NotificationSettings.NONE and not settings_of_user.can_email()
+                and (settings_of_user.confirmation_sent is None
+                     or settings_of_user.confirmation_sent < now - self.CONFIRMATION_EVERY)):
+            settings_of_user.confirmation_sent = now
+            settings_of_user.save()
+            try:
+                notification_email.confirmation(request.user).send()
+            except Exception:
+                settings_of_user.confirmation_sent = None
+                settings_of_user.save(update_fields=['confirmation_sent'])
+                raise ValidationError('Could not send the email to confirm your address')
+        else:
+            settings_of_user.save()
         return self.get(request)
 
 
@@ -708,3 +730,42 @@ class DigestUnsubscribeAPI(APIView):
             email=NotificationSettings.NONE)
         return self.page('<p>Done. You will get no more emails about notifications. '
                          'You can switch them on again in your settings.</p>')
+
+
+class ConfirmEmailAPI(DigestUnsubscribeAPI):
+    """
+    The link in the email that asks whether an address belongs to the user. Like
+    the unsubscribe link it works without logging in and only acts on the button
+    (a POST): a program that opens the links in an email must not confirm an
+    address that somebody else typed in.
+    """
+
+    def owner(self, request):
+        user_id, address = NotificationSettings.from_confirm_token(
+            request.query_params.get('token', ''))
+        user = User.objects.filter(id=user_id, is_active=True).first() if user_id else None
+        # A link for an address the account no longer has confirms nothing
+        if user is None or user.email.strip().lower() != address:
+            return None
+        return user
+
+    def get(self, request):
+        user = self.owner(request)
+        if user is None:
+            return self.page('<p>This link is not valid, or too old.</p>', 400)
+        return self.page(
+            '<p>Send the Dwitter notifications of u/%s to this email address?</p>'
+            '<form method="post"><button style="font-size: 1em; padding: 0.5em 1em">'
+            'Yes, this is my address</button></form>' % escape(user.username))
+
+    def post(self, request):
+        user = self.owner(request)
+        if user is None:
+            return self.page('<p>This link is not valid, or too old.</p>', 400)
+        newest = Notification.objects.filter(recipient=user).first()
+        NotificationSettings.objects.filter(user=user).update(
+            confirmed_email=user.email.strip().lower(),
+            # The emails are about what happens from now on
+            emailed_up_to=newest.id if newest else 0, last_emailed=timezone.now())
+        return self.page('<p>Confirmed. You can change how often the emails come, or '
+                         'stop them, in your settings.</p>')
