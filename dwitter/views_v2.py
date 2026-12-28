@@ -592,8 +592,8 @@ class NotificationSettingsAPI(APIView):
     """
     How the logged-in user wants to hear of notifications besides the bell.
 
-    GET  notifications/settings/   {"email_digest", "has_email", "push_public_key"}
-    POST notifications/settings/   {"email_digest": true or false}
+    GET  notifications/settings/   {"email", "has_email", "push_public_key"}
+    POST notifications/settings/   {"email": "none", "instantly", "daily" or "weekly"}
 
     push_public_key is null when the server has no keys for push messages.
     """
@@ -602,24 +602,25 @@ class NotificationSettingsAPI(APIView):
     def get(self, request):
         settings_of_user = NotificationSettings.objects.filter(user=request.user).first()
         return Response({
-            'email_digest': bool(settings_of_user and settings_of_user.email_digest),
+            'email': settings_of_user.email if settings_of_user else NotificationSettings.NONE,
             'has_email': bool(request.user.email),
             'push_public_key': webpush.public_key(),
         })
 
     def post(self, request):
-        email_digest = request.data.get('email_digest')
-        if not isinstance(email_digest, bool):
-            raise ValidationError('email_digest must be true or false')
-        if email_digest and not request.user.email:
+        email = request.data.get('email')
+        if email not in dict(NotificationSettings.EMAIL_CHOICES):
+            raise ValidationError('email must be none, instantly, daily or weekly')
+        if email != NotificationSettings.NONE and not request.user.email:
             raise ValidationError('Set an email address first')
 
         settings_of_user, _ = NotificationSettings.objects.get_or_create(user=request.user)
-        if email_digest and not settings_of_user.email_digest:
+        if email != settings_of_user.email:
             # The emails are about what happens from now on
             newest = Notification.objects.filter(recipient=request.user).first()
-            settings_of_user.digested_up_to = newest.id if newest else 0
-        settings_of_user.email_digest = email_digest
+            settings_of_user.emailed_up_to = newest.id if newest else 0
+            settings_of_user.last_emailed = timezone.now()
+        settings_of_user.email = email
         settings_of_user.save()
         return self.get(request)
 
@@ -703,6 +704,7 @@ class DigestUnsubscribeAPI(APIView):
         user_id = self.user_id(request)
         if user_id is None:
             return self.page('<p>This link is not valid.</p>', 400)
-        NotificationSettings.objects.filter(user_id=user_id).update(email_digest=False)
+        NotificationSettings.objects.filter(user_id=user_id).update(
+            email=NotificationSettings.NONE)
         return self.page('<p>Done. You will get no more emails about notifications. '
                          'You can switch them on again in your settings.</p>')

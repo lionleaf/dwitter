@@ -30,7 +30,7 @@ class NotificationDeliveryTestCase(TestCase):
         call_command('send_notification_digest')
         self.assertEqual(len(mail.outbox), 0)
 
-        self.client.post('/apiv2beta/notifications/settings/', {'email_digest': True},
+        self.client.post('/apiv2beta/notifications/settings/', {'email': 'daily'},
                          format='json')
         self.comment('after opting in')
         call_command('send_notification_digest')
@@ -44,9 +44,9 @@ class NotificationDeliveryTestCase(TestCase):
         link = NotificationSettings.unsubscribe_url(self.author).split('dwitter.net')[1]
         self.assertIn(link, mail.outbox[0].body)
         APIClient().get(link)
-        self.assertTrue(NotificationSettings.objects.get(user=self.author).email_digest)
+        self.assertEqual(NotificationSettings.objects.get(user=self.author).email, 'daily')
         APIClient().post(link)
-        self.assertFalse(NotificationSettings.objects.get(user=self.author).email_digest)
+        self.assertEqual(NotificationSettings.objects.get(user=self.author).email, 'none')
         self.assertEqual(APIClient().post(link + 'x').status_code, 400)
 
     def test_push_goes_only_to_push_services(self):

@@ -18,8 +18,9 @@ class Migration(migrations.Migration):
             name='NotificationSettings',
             fields=[
                 ('id', models.AutoField(auto_created=True, primary_key=True, serialize=False, verbose_name='ID')),
-                ('email_digest', models.BooleanField(default=False)),
-                ('digested_up_to', models.IntegerField(default=0)),
+                ('email', models.CharField(choices=[('none', 'None'), ('instantly', 'Instantly'), ('daily', 'Daily'), ('weekly', 'Weekly')], default='none', max_length=10)),
+                ('emailed_up_to', models.IntegerField(default=0)),
+                ('last_emailed', models.DateTimeField(default=django.utils.timezone.now)),
                 ('user', models.OneToOneField(on_delete=django.db.models.deletion.CASCADE, related_name='notification_settings', to=settings.AUTH_USER_MODEL)),
             ],
             options={
