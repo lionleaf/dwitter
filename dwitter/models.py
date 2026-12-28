@@ -183,7 +183,7 @@ def add_hashtags(sender, instance, **kwargs):
 
 class Theme(models.Model):
     """
-    The theme of a month: a prompt for dweets, with a hashtag to collect them under.
+    The theme of a month: a hashtag to make dweets for.
 
     Themes for coming months are kept secret. They are entered in the admin, and
     nothing outside the admin may show a theme before its month has started; use
@@ -191,13 +191,11 @@ class Theme(models.Model):
     """
     month = models.DateField(
         unique=True, help_text="Any day of the month the theme is for; saved as its first day.")
-    title = models.CharField(max_length=60)
     hashtag = models.CharField(
         max_length=30,
         validators=[RegexValidator(r'^[_a-zA-Z][_a-zA-Z0-9]*$',
                                    "Letters, digits and underscores, not starting with a digit.")],
         help_text="Without the #. Dweets with this hashtag in a comment are listed under it.")
-    description = models.TextField(blank=True)
     # When the theme was announced on Discord; empty until then
     announced = models.DateTimeField(null=True, blank=True, editable=False)
 
@@ -216,7 +214,7 @@ class Theme(models.Model):
         super().save(*args, **kwargs)
 
     def __str__(self):
-        return '%s: %s' % (self.month.strftime('%Y-%m'), self.title)
+        return '%s: #%s' % (self.month.strftime('%Y-%m'), self.hashtag)
 
     @staticmethod
     def this_month():

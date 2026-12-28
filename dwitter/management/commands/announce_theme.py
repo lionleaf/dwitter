@@ -31,21 +31,18 @@ class Command(BaseCommand):
         sent = Webhooks.send_discord_message(self.announcement(theme))
         if not sent and hasattr(settings, 'DISCORD_WEBHOOK'):
             # Discord did not take it: leave the theme unannounced and try again tomorrow
-            self.stderr.write('Could not announce "%s" on Discord' % theme.title)
+            self.stderr.write('Could not announce #%s on Discord' % theme.hashtag)
             return
 
         theme.announced = timezone.now()
         theme.save(update_fields=['announced'])
-        self.stdout.write('Announced "%s"' % theme.title)
+        self.stdout.write('Announced #%s' % theme.hashtag)
         self.warn_if_low(theme)
 
     def announcement(self, theme):
-        lines = ['**Theme of the month: %s**' % theme.title]
-        if theme.description:
-            lines.append(theme.description)
-        lines.append('Add #%s to your dweet to take part: https://www.dwitter.net/h/%s' % (
-            theme.hashtag, theme.hashtag))
-        return '\n'.join(lines)
+        return ('**Theme of the month: #%s**\n'
+                'Add #%s to your dweet to take part: https://www.dwitter.net/h/%s' % (
+                    theme.hashtag, theme.hashtag, theme.hashtag))
 
     def warn_if_low(self, theme):
         left = Theme.upcoming().count()

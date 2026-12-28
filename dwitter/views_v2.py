@@ -453,9 +453,7 @@ class ThemesAPI(APIView):
         if themes is None:
             themes = [{
                 'month': theme.month.strftime('%Y-%m'),
-                'title': theme.title,
                 'hashtag': theme.hashtag,
-                'description': theme.description,
             } for theme in Theme.started()]
             cache.set(cache_key, themes, 300)
 
