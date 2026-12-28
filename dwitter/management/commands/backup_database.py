@@ -30,7 +30,7 @@ class Command(BaseCommand):
         try:
             self.backup(options['local_only'])
         except Exception as error:
-            self.report('Database backup FAILED: %s' % error, failure=True)
+            self.report_failure('Database backup FAILED: %s' % error)
             raise CommandError(str(error))
 
     def backup(self, local_directory):
@@ -66,10 +66,6 @@ class Command(BaseCommand):
                 s3.upload_file(path, bucket, key)
                 self.stdout.write('Stored %s (%s)' % (key, size))
 
-        if len(keys) > 1:
-            # Once a month, so that a long silence in the mod chat means something
-            self.report('Database backup stored: %s (%s)' % (keys[-1], size))
-
     def dump(self, path):
         database = settings.DATABASES['default']
         environment = dict(os.environ, PGPASSWORD=database.get('PASSWORD') or '')
@@ -91,13 +87,11 @@ class Command(BaseCommand):
         # A dump that cannot be listed cannot be restored
         run([os.path.join(tools, 'pg_restore'), '--list', path], environment)
 
-    def report(self, message, failure=False):
+    def report_failure(self, message):
         self.stdout.write(message)
-        if failure:
-            message = ('%s %s' % (getattr(settings, 'THEME_ALERT_DISCORD_MENTION', ''),
-                                  message)).strip()
-            mail_admins('Dwitter database backup failed', message, fail_silently=True)
-        Webhooks.send_mod_chat_message(message)
+        mail_admins('Dwitter database backup failed', message, fail_silently=True)
+        Webhooks.send_mod_chat_message(
+            ('%s %s' % (getattr(settings, 'THEME_ALERT_DISCORD_MENTION', ''), message)).strip())
 
 
 def run(command, environment):
