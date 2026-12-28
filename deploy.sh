@@ -30,7 +30,7 @@ EXTRA_PACKAGES="gunicorn"
 RESTART_CMD=""
 HEALTH_URL=""
 HEALTH_RETRIES=15
-COLLECTSTATIC=0
+COLLECTSTATIC=1
 KEEP_BACKUPS=10
 # Tracked files that are allowed to have local changes on the server
 LOCAL_CHANGES_OK="newrelic.ini"
