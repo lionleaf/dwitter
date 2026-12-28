@@ -18,7 +18,7 @@ admin.site.register(Comment, CommentAdmin)
 
 @admin.register(Theme)
 class ThemeAdmin(admin.ModelAdmin):
-    list_display = ('month_name', 'title', 'hashtag', 'announced')
+    list_display = ('month_name', 'hashtag', 'announced')
     ordering = ('month',)
     readonly_fields = ('announced',)
 
