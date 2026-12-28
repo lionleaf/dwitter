@@ -20,8 +20,10 @@ EXTRA_PACKAGES="gunicorn"
 # rollback goes back to it, so leave it alone.
 #LEGACY_VENV="/home/lionleaf/dwitter/venv"
 
-# Run `manage.py collectstatic` on deploy (1) or not (0)
-#COLLECTSTATIC=0
+# Run `manage.py collectstatic` on deploy (1) or not (0). It copies the static
+# files of Django's admin and other packages to where nginx serves them; without
+# it they stay as they were after an upgrade, and the admin loses its styling.
+#COLLECTSTATIC=1
 
 # Tracked files that may have local changes on the server. Anything else
 # that is modified stops the deploy.
