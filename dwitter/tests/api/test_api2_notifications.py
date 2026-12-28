@@ -1,0 +1,71 @@
+from django.contrib.auth.models import User
+from django.test import TestCase
+from django.utils import timezone
+from rest_framework.authtoken.models import Token
+from rest_framework.test import APIClient
+
+from dwitter.models import Comment, Dweet, Notification
+
+
+class NotificationsTestCase(TestCase):
+    def setUp(self):
+        self.author = User.objects.create(username='author')
+        self.fan = User.objects.create(username='fan')
+        self.friend = User.objects.create(username='friend')
+        self.dweet = Dweet.objects.create(code='c', posted=timezone.now(), author=self.author)
+
+    def comment(self, user, text):
+        return Comment.objects.create(
+            reply_to=self.dweet, author=user, text=text, posted=timezone.now())
+
+    def kinds_for(self, user):
+        return sorted(Notification.objects.filter(recipient=user).values_list('kind', flat=True))
+
+    def client_for(self, user):
+        client = APIClient()
+        client.credentials(HTTP_AUTHORIZATION='Token ' + Token.objects.create(user=user).key)
+        return client
+
+    def test_who_is_notified(self):
+        # A title by the author themselves tells nobody
+        self.comment(self.author, 'my own title')
+        self.assertEqual(Notification.objects.count(), 0)
+
+        # The author hears of a comment once, also when it mentions them;
+        # a mentioned user hears of the mention; the commenter hears nothing
+        self.comment(self.fan, 'nice one u/author, look at this u/friend. And u/fan and u/nobody')
+        self.assertEqual(self.kinds_for(self.author), ['comment'])
+        self.assertEqual(self.kinds_for(self.friend), ['mention'])
+        self.assertEqual(self.kinds_for(self.fan), [])
+
+        remix = Dweet.objects.create(code='r', posted=timezone.now(), author=self.fan,
+                                     reply_to=self.dweet)
+        self.assertEqual(self.kinds_for(self.author), ['comment', 'remix'])
+
+        # Deleted content takes its notifications with it
+        remix.delete()
+        Comment.objects.filter(author=self.fan).delete()
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_api_shows_only_your_own_and_marks_them_read(self):
+        self.comment(self.fan, 'first')
+        self.comment(self.fan, 'second u/friend')
+        author, friend = self.client_for(self.author), self.client_for(self.friend)
+
+        self.assertEqual(APIClient().get('/apiv2beta/notifications/').status_code, 401)
+        self.assertEqual(friend.get('/apiv2beta/notifications/unread_count/').data,
+                         {'unread_count': 1})
+
+        listing = author.get('/apiv2beta/notifications/').data
+        self.assertEqual(listing['unread_count'], 2)
+        self.assertEqual([n['text'] for n in listing['results']], ['second u/friend', 'first'])
+        self.assertEqual(listing['results'][0]['actor']['username'], 'fan')
+
+        # Marking up to the older one leaves the newer one unread, and nobody else's
+        oldest = listing['results'][1]['id']
+        self.assertEqual(author.post('/apiv2beta/notifications/mark_read/',
+                                     {'up_to': oldest}, format='json').data,
+                         {'unread_count': 1})
+        friend.post('/apiv2beta/notifications/mark_read/')
+        self.assertEqual(author.get('/apiv2beta/notifications/unread_count/').data,
+                         {'unread_count': 1})
