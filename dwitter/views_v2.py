@@ -528,6 +528,9 @@ class NotificationsAPI(APIView):
 
     A notification has followed_dweet_id when it came from following a dweet,
     which includes the user's own dweets: that is the dweet to unfollow.
+
+    The kind "awesome" has no actor: it says how many awesomes the dweet gained
+    since the user last looked, in awesomes.
     """
     permission_classes = (IsAuthenticated,)
     MAX_LIMIT = 50
@@ -558,7 +561,8 @@ class NotificationsAPI(APIView):
                 'actor': {
                     'username': notification.actor.username,
                     'avatar': to_gravatar_url(notification.actor.email),
-                },
+                } if notification.actor else None,
+                'awesomes': notification.awesomes,
                 'dweet_id': notification.dweet_id,
                 'followed_dweet_id': notification.followed_dweet_id(),
                 'comment_id': notification.comment_id,
@@ -614,8 +618,11 @@ class NotificationSettingsAPI(APIView):
     How the logged-in user wants to hear of notifications besides the bell.
 
     GET  notifications/settings/   {"email", "has_email", "email_confirmed",
-                                    "push_public_key"}
+                                    "awesomes", "push_public_key"}
     POST notifications/settings/   {"email": "none", "instantly", "daily" or "weekly"}
+                                   or {"awesomes": true or false}, or both
+
+    awesomes is whether the user is told of awesomes on their dweets at all.
 
     Notifications are only mailed to an address the user has confirmed. Choosing
     emails with an unconfirmed address saves the choice and sends an email with a
@@ -633,17 +640,27 @@ class NotificationSettingsAPI(APIView):
             'email': settings_of_user.email if settings_of_user else NotificationSettings.NONE,
             'has_email': bool(request.user.email),
             'email_confirmed': bool(settings_of_user and settings_of_user.can_email()),
+            'awesomes': settings_of_user.awesomes if settings_of_user else True,
             'push_public_key': webpush.public_key(),
         })
 
     def post(self, request):
+        awesomes = request.data.get('awesomes')
+        if awesomes is not None and not isinstance(awesomes, bool):
+            raise ValidationError('awesomes must be true or false')
         email = request.data.get('email')
+        if email is None and awesomes is not None:
+            NotificationSettings.objects.update_or_create(
+                user=request.user, defaults={'awesomes': awesomes})
+            return self.get(request)
         if email not in dict(NotificationSettings.EMAIL_CHOICES):
             raise ValidationError('email must be none, instantly, daily or weekly')
         if email != NotificationSettings.NONE and not request.user.email:
             raise ValidationError('Set an email address first')
 
         settings_of_user, _ = NotificationSettings.objects.get_or_create(user=request.user)
+        if awesomes is not None:
+            settings_of_user.awesomes = awesomes
         if email != settings_of_user.email:
             # The emails are about what happens from now on
             newest = Notification.objects.filter(recipient=request.user).first()

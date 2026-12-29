@@ -65,6 +65,40 @@ class NotificationsTestCase(TestCase):
         Comment.objects.filter(author=self.fan).delete()
         self.assertEqual(Notification.objects.count(), 0)
 
+    def test_awesomes_are_counted_in_one_notification(self):
+        def counts():
+            return list(Notification.objects.filter(
+                recipient=self.author, kind='awesome').values_list('awesomes', 'read'))
+
+        self.dweet.likes.add(self.author)
+        self.assertEqual(counts(), [])
+        self.dweet.likes.add(self.fan)
+        self.dweet.likes.add(self.fan)
+        self.dweet.likes.add(self.friend)
+        self.assertEqual(counts(), [(2, False)])
+        self.assertIsNone(Notification.objects.get().actor)
+
+        # One that is taken back is not counted, and nothing is left at zero
+        self.dweet.likes.remove(self.friend)
+        self.dweet.likes.remove(self.friend)
+        self.assertEqual(counts(), [(1, False)])
+        self.dweet.likes.remove(self.fan)
+        self.assertEqual(counts(), [])
+
+        # After the author has seen the count, a new one starts
+        self.dweet.likes.add(self.fan)
+        Notification.objects.update(read=True)
+        self.dweet.likes.add(self.friend)
+        self.assertEqual(counts(), [(1, False), (1, True)])
+
+        # Not for those who turned it off
+        self.client_for(self.author).post(
+            '/apiv2beta/notifications/settings/', {'awesomes': False}, format='json')
+        Notification.objects.all().delete()
+        self.dweet.likes.remove(self.fan)
+        self.dweet.likes.add(self.fan)
+        self.assertEqual(counts(), [])
+
     def test_api_shows_only_your_own_and_marks_them_read(self):
         self.comment(self.fan, 'first')
         self.comment(self.fan, 'second u/friend')
