@@ -291,10 +291,14 @@ class Notification(models.Model):
     COMMENT = 'comment'
     MENTION = 'mention'
     REMIX = 'remix'
+    FOLLOWED_COMMENT = 'followed_comment'
+    FOLLOWED_REMIX = 'followed_remix'
     KINDS = (
         (COMMENT, 'Commented on your dweet'),
         (MENTION, 'Mentioned you in a comment'),
         (REMIX, 'Remixed your dweet'),
+        (FOLLOWED_COMMENT, 'Commented on a dweet you follow'),
+        (FOLLOWED_REMIX, 'Remixed a dweet you follow'),
     )
 
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
@@ -321,8 +325,25 @@ class Notification(models.Model):
         return '%s: %s by %s on d/%s' % (
             self.recipient.username, self.kind, self.actor.username, self.dweet_id)
 
+    def followed_dweet_id(self):
+        """
+        The dweet whose followers got this notification, which is the one to
+        unfollow to get no more like it. For a remix that is the original.
+        """
+        if self.kind in (self.COMMENT, self.FOLLOWED_COMMENT):
+            return self.dweet_id
+        if self.kind in (self.REMIX, self.FOLLOWED_REMIX):
+            return self.dweet.reply_to_id
+        return None
+
     def sentence(self):
         """ What happened, as told to the recipient in a push message or an email """
+        if self.kind == self.FOLLOWED_COMMENT:
+            return 'u/%s commented on d/%s, which you follow' % (
+                self.actor.username, self.dweet_id)
+        if self.kind == self.FOLLOWED_REMIX:
+            return 'u/%s remixed d/%s, which you follow, as d/%s' % (
+                self.actor.username, self.dweet.reply_to_id, self.dweet_id)
         return 'u/%s %s d/%s' % (self.actor.username, {
             self.COMMENT: 'commented on your dweet',
             self.MENTION: 'mentioned you on',
@@ -331,6 +352,56 @@ class Notification(models.Model):
 
     def url(self):
         return 'https://www.dwitter.net/d/%s' % self.dweet_id
+
+
+class DweetSubscription(models.Model):
+    """
+    Whether a user follows a dweet, which means being told of new comments on it
+    and remixes of it.
+
+    The author of a dweet follows it without a row, and so does nobody else.
+    Commenting on a dweet or remixing it adds a row that follows it. Unfollowing
+    sets subscribed to False, which also is how authors unfollow their own dweet,
+    and such a row is never switched on again by a later comment or remix.
+    """
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    dweet = models.ForeignKey(Dweet, on_delete=models.CASCADE, related_name='+')
+    subscribed = models.BooleanField(default=True)
+
+    # At most this many followers are told of one comment or remix
+    MAX_NOTIFIED = 100
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['dweet', 'user'], name='one_subscription_per_dweet'),
+        ]
+
+    def __str__(self):
+        return '%s %s d/%s' % (
+            self.user.username, 'follows' if self.subscribed else 'unfollowed', self.dweet_id)
+
+    @classmethod
+    def recipients(cls, dweet, kind_for_author, kind_for_followers):
+        """ Who is told of something new on the dweet, as {user id: kind} """
+        choices = dict(cls.objects.filter(dweet=dweet).order_by('id').values_list(
+            'user_id', 'subscribed'))
+        followers = [user_id for user_id, subscribed in choices.items() if subscribed]
+        recipients = {user_id: kind_for_followers for user_id in followers[:cls.MAX_NOTIFIED]}
+        if dweet.author_id and choices.get(dweet.author_id) is not False:
+            recipients[dweet.author_id] = kind_for_author
+        return recipients
+
+    @classmethod
+    def follow_after_taking_part(cls, user, dweet):
+        """ Someone who comments on a dweet or remixes it follows it from then on """
+        if user.id == dweet.author_id:
+            return
+        try:
+            # A savepoint, so that an error does not break the transaction of the caller
+            with transaction.atomic():
+                cls.objects.get_or_create(user=user, dweet=dweet)
+        except Exception:
+            logger.exception('Could not let u/%s follow d/%s', user.username, dweet.id)
 
 
 class NotificationSettings(models.Model):
@@ -550,7 +621,9 @@ def notify_about_comment(sender, instance, created, **kwargs):
     if not created:
         return
     dweet = instance.reply_to
-    recipients = {}
+    # The author of the dweet and the users who follow it
+    recipients = DweetSubscription.recipients(
+        dweet, Notification.COMMENT, Notification.FOLLOWED_COMMENT)
 
     names = []
     for name in MENTION_PATTERN.findall(instance.text):
@@ -559,20 +632,24 @@ def notify_about_comment(sender, instance, created, **kwargs):
     if names:
         mentioned = User.objects.filter(username__in=names).values_list('id', flat=True)
         for user_id in list(mentioned)[:MAX_MENTIONS]:
-            recipients[user_id] = Notification.MENTION
-
-    # The author of the dweet hears about the comment as a comment, mentioned or not
-    if dweet.author_id:
-        recipients[dweet.author_id] = Notification.COMMENT
+            # The author of the dweet hears about the comment as a comment,
+            # mentioned or not. Anybody else hears about the mention, also when
+            # they unfollowed the dweet: it is addressed to them
+            if recipients.get(user_id) != Notification.COMMENT:
+                recipients[user_id] = Notification.MENTION
 
     _notify(recipients, instance.author, dweet, instance)
+    DweetSubscription.follow_after_taking_part(instance.author, dweet)
 
 
 @receiver(post_save, sender=Dweet, dispatch_uid="notify_about_remix")
 def notify_about_remix(sender, instance, created, **kwargs):
     if not created or not instance.reply_to_id or not instance.author_id:
         return
-    original_author_id = Dweet.with_deleted.filter(
-        id=instance.reply_to_id).values_list('author_id', flat=True).first()
-    if original_author_id:
-        _notify({original_author_id: Notification.REMIX}, instance.author, instance)
+    original = Dweet.with_deleted.filter(id=instance.reply_to_id).first()
+    if original is None:
+        return
+    recipients = DweetSubscription.recipients(
+        original, Notification.REMIX, Notification.FOLLOWED_REMIX)
+    _notify(recipients, instance.author, instance)
+    DweetSubscription.follow_after_taking_part(instance.author, original)

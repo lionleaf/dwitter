@@ -27,7 +27,7 @@ from rest_framework.views import APIView
 from dwitter import moderation, notification_email, webpush
 from dwitter.webhooks import Webhooks
 from dwitter.models import Comment, Dweet, Hashtag, Notification, Theme
-from dwitter.models import NotificationSettings, PushSubscription
+from dwitter.models import DweetSubscription, NotificationSettings, PushSubscription
 from dwitter.templatetags.to_gravatar_url import to_gravatar_url
 from dwitter.serializers_v2 import DweetSerializer, UserSerializer
 from dwitter.serializers_v2 import SetEmailSerializer, SetPasswordSerializer
@@ -522,6 +522,12 @@ class NotificationsAPI(APIView):
                                       {"id": id} marks only that one
     POST notifications/clear/         delete them; {"up_to": id} keeps newer ones
     DELETE notifications/<id>/        delete one
+    POST notifications/unfollow/      {"dweet_id": id}: no more notifications about
+                                      comments on that dweet or remixes of it
+    POST notifications/follow/        {"dweet_id": id}: follow it (again)
+
+    A notification has followed_dweet_id when it came from following a dweet,
+    which includes the user's own dweets: that is the dweet to unfollow.
     """
     permission_classes = (IsAuthenticated,)
     MAX_LIMIT = 50
@@ -543,7 +549,7 @@ class NotificationsAPI(APIView):
             raise ValidationError('limit and offset must be numbers')
 
         notifications = Notification.objects.filter(recipient=request.user).select_related(
-            'actor', 'comment')[offset:offset + limit]
+            'actor', 'comment', 'dweet')[offset:offset + limit]
         return Response({
             'unread_count': self.unread_count(request),
             'results': [{
@@ -554,6 +560,7 @@ class NotificationsAPI(APIView):
                     'avatar': to_gravatar_url(notification.actor.email),
                 },
                 'dweet_id': notification.dweet_id,
+                'followed_dweet_id': notification.followed_dweet_id(),
                 'comment_id': notification.comment_id,
                 'text': (notification.comment.text[:self.TEXT_LENGTH]
                          if notification.comment else ''),
@@ -562,7 +569,20 @@ class NotificationsAPI(APIView):
             } for notification in notifications],
         })
 
+    def follow(self, request, subscribed):
+        try:
+            dweet = Dweet.objects.filter(id=int(request.data.get('dweet_id'))).first()
+        except (TypeError, ValueError):
+            raise ValidationError('dweet_id must be the id of a dweet')
+        if dweet is None:
+            raise ValidationError('There is no such dweet')
+        DweetSubscription.objects.update_or_create(
+            user=request.user, dweet=dweet, defaults={'subscribed': subscribed})
+        return Response({'dweet_id': dweet.id, 'subscribed': subscribed})
+
     def post(self, request, action=None, pk=None):
+        if action in ('follow', 'unfollow'):
+            return self.follow(request, action == 'follow')
         if action not in ('mark_read', 'clear'):
             return Response(status=status.HTTP_405_METHOD_NOT_ALLOWED)
 
