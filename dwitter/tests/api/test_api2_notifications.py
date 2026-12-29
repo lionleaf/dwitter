@@ -42,6 +42,24 @@ class NotificationsTestCase(TestCase):
                                      reply_to=self.dweet)
         self.assertEqual(self.kinds_for(self.author), ['comment', 'remix'])
 
+        # Having commented, the fan follows the dweet and hears of what others do
+        # there, until they unfollow it. A mention still reaches them after that
+        self.comment(self.friend, 'me too')
+        self.assertEqual(self.kinds_for(self.fan), ['followed_comment'])
+        self.client_for(self.fan).post('/apiv2beta/notifications/unfollow/',
+                                       {'dweet_id': self.dweet.id}, format='json')
+        self.comment(self.friend, 'and again')
+        self.comment(self.fan, 'I am not back by commenting')
+        self.comment(self.friend, 'hello u/fan')
+        self.assertEqual(self.kinds_for(self.fan), ['followed_comment', 'mention'])
+        # The friend commented too, so follows the dweet and hears of a remix of it
+        second_remix = Dweet.objects.create(code='r2', posted=timezone.now(), author=self.fan,
+                                            reply_to=self.dweet)
+        self.assertIn('followed_remix', self.kinds_for(self.friend))
+        second_remix.delete()
+        Notification.objects.filter(actor=self.friend).delete()
+        Comment.objects.filter(author=self.friend).delete()
+
         # Deleted content takes its notifications with it
         remix.delete()
         Comment.objects.filter(author=self.fan).delete()
