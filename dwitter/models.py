@@ -285,32 +285,40 @@ class Notification(models.Model):
     comment that mentions them, or a remix of their dweet.
 
     One row per recipient per event, written when the event happens (see the
-    receivers below). Rows go away with the comment, dweet or user they are about,
-    and prune_notifications removes old ones.
+    receivers below). Awesomes are the exception: they are counted in one row per
+    dweet for as long as the author has not seen it, and who gave them is not kept.
+
+    Rows go away with the comment, dweet or user they are about, and
+    prune_notifications removes old ones.
     """
     COMMENT = 'comment'
     MENTION = 'mention'
     REMIX = 'remix'
     FOLLOWED_COMMENT = 'followed_comment'
     FOLLOWED_REMIX = 'followed_remix'
+    AWESOME = 'awesome'
     KINDS = (
         (COMMENT, 'Commented on your dweet'),
         (MENTION, 'Mentioned you in a comment'),
         (REMIX, 'Remixed your dweet'),
         (FOLLOWED_COMMENT, 'Commented on a dweet you follow'),
         (FOLLOWED_REMIX, 'Remixed a dweet you follow'),
+        (AWESOME, 'New awesomes on your dweet'),
     )
 
     recipient = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
     kind = models.CharField(max_length=20, choices=KINDS)
-    # Who did it
-    actor = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+')
+    # Who did it. Nobody for awesomes: those are only counted
+    actor = models.ForeignKey(User, on_delete=models.CASCADE, related_name='+',
+                              null=True, blank=True)
     # The dweet to open: the one commented on, or for a remix the new dweet
     dweet = models.ForeignKey(Dweet, on_delete=models.CASCADE, related_name='+')
     comment = models.ForeignKey(Comment, on_delete=models.CASCADE, related_name='+',
                                 null=True, blank=True)
     created = models.DateTimeField(default=timezone.now)
     read = models.BooleanField(default=False)
+    # How many awesomes the dweet gained, for the kind that counts them
+    awesomes = models.IntegerField(default=0)
 
     class Meta:
         ordering = ('-id',)
@@ -323,7 +331,8 @@ class Notification(models.Model):
 
     def __str__(self):
         return '%s: %s by %s on d/%s' % (
-            self.recipient.username, self.kind, self.actor.username, self.dweet_id)
+            self.recipient.username, self.kind,
+            self.actor.username if self.actor else 'some', self.dweet_id)
 
     def followed_dweet_id(self):
         """
@@ -338,6 +347,9 @@ class Notification(models.Model):
 
     def sentence(self):
         """ What happened, as told to the recipient in a push message or an email """
+        if self.kind == self.AWESOME:
+            return '%d new awesome%s on your dweet d/%s' % (
+                self.awesomes, '' if self.awesomes == 1 else 's', self.dweet_id)
         if self.kind == self.FOLLOWED_COMMENT:
             return 'u/%s commented on d/%s, which you follow' % (
                 self.actor.username, self.dweet_id)
@@ -432,6 +444,8 @@ class NotificationSettings(models.Model):
     # type somebody else's address into their account
     confirmed_email = models.CharField(max_length=254, blank=True, default='')
     confirmation_sent = models.DateTimeField(null=True, blank=True)
+    # Whether the user is told of awesomes on their dweets, by the bell included
+    awesomes = models.BooleanField(default=True)
 
     class Meta:
         verbose_name_plural = 'notification settings'
@@ -583,9 +597,13 @@ def _instant_emails(notifications):
     """
     The emails for the recipients who want one right away. A dweet leads to one
     email only, until the recipient has seen its notifications on the site: a
-    busy thread should not be an email for every comment.
+    busy thread should not be an email for every comment. Awesomes never lead
+    to an email right away, they only show up in the daily and weekly ones.
     """
     from dwitter import notification_email
+
+    notifications = [notification for notification in notifications
+                     if notification.kind != Notification.AWESOME]
 
     wanted = {
         settings_of_user.user_id: settings_of_user
@@ -610,7 +628,8 @@ def _instant_emails(notifications):
             continue
         waiting = Notification.objects.filter(
             recipient_id=notification.recipient_id, dweet_id=notification.dweet_id,
-            read=False, id__gt=settings_of_user.emailed_up_to, id__lt=notification.id)
+            read=False, id__gt=settings_of_user.emailed_up_to, id__lt=notification.id
+        ).exclude(kind=Notification.AWESOME)
         if not waiting.exists():
             emails.append(notification_email.message(settings_of_user.user, [notification], 1))
     return emails
@@ -653,3 +672,58 @@ def notify_about_remix(sender, instance, created, **kwargs):
         original, Notification.REMIX, Notification.FOLLOWED_REMIX)
     _notify(recipients, instance.author, instance)
     DweetSubscription.follow_after_taking_part(instance.author, original)
+
+
+@receiver(m2m_changed, sender=Dweet.likes.through, dispatch_uid="notify_about_awesomes")
+def notify_about_awesomes(sender, instance, action, reverse, pk_set, **kwargs):
+    if reverse or not pk_set:
+        return
+    others = set(pk_set) - {instance.author_id}
+    if action == "pre_remove":
+        # Removing an awesome that was not there is not an error, and is announced
+        # like a real one: count the real ones while they are still there
+        instance._awesomes_being_removed = instance.likes.filter(pk__in=others).count()
+    elif action == "post_remove":
+        _count_awesomes(instance, -getattr(instance, '_awesomes_being_removed', 0))
+    elif action == "post_add":
+        # pk_set has only the users who had not given one yet
+        _count_awesomes(instance, len(others))
+
+
+def _count_awesomes(dweet, change):
+    """
+    Add the change to the notification that counts the new awesomes of the dweet
+    for its author. There is one such notification at a time: it counts until
+    the author has seen it, and the next awesome after that starts a new one.
+
+    An awesome that is taken back is taken off the count, so that giving and
+    taking one over and over tells the author nothing. The row is replaced
+    instead of changed, which moves it to the top of the list. A push message is
+    only sent when the counting starts.
+    """
+    if not change or dweet.deleted:
+        return
+    try:
+        # A savepoint, so that an error does not break the transaction of the caller
+        with transaction.atomic():
+            wanted = User.objects.filter(id=dweet.author_id, is_active=True).exclude(
+                notification_settings__awesomes=False)
+            if not wanted.exists():
+                return
+            # The lock keeps two awesomes at the same moment from each starting a count
+            Dweet.with_deleted.select_for_update(no_key=True).only('id').get(pk=dweet.pk)
+            counting = Notification.objects.filter(
+                recipient_id=dweet.author_id, dweet=dweet, kind=Notification.AWESOME,
+                read=False).first()
+            awesomes = (counting.awesomes if counting else 0) + change
+            if counting:
+                counting.delete()
+            if awesomes <= 0:
+                return
+            notification = Notification.objects.create(
+                recipient_id=dweet.author_id, dweet=dweet, kind=Notification.AWESOME,
+                awesomes=awesomes)
+            if not counting:
+                _deliver([notification])
+    except Exception:
+        logger.exception('Could not count the awesomes of d/%s', dweet.id)
