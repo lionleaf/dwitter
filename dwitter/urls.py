@@ -64,6 +64,8 @@ urlpatterns = [
     re_path(r'^apiv2beta/notifications/push/(?P<action>subscribe|unsubscribe)/$',
             views_v2.PushSubscriptionsAPI.as_view()),
     re_path(r'^apiv2beta/notifications/unsubscribe/$', views_v2.DigestUnsubscribeAPI.as_view()),
+    re_path(r'^apiv2beta/notifications/unsubscribe_newsletter/$',
+            views_v2.NewsletterUnsubscribeAPI.as_view()),
     re_path(r'^apiv2beta/notifications/confirm_email/$', views_v2.ConfirmEmailAPI.as_view()),
     re_path(r'^apiv2beta/users/(?P<url_username>[\w.@+-]+)/stats/',
             views_v2.StatsAPI.as_view(), name='stats'),

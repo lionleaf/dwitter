@@ -617,12 +617,18 @@ class NotificationSettingsAPI(APIView):
     """
     How the logged-in user wants to hear of notifications besides the bell.
 
-    GET  notifications/settings/   {"email", "has_email", "email_confirmed",
-                                    "awesomes", "push_public_key"}
-    POST notifications/settings/   {"email": "none", "instantly", "daily" or "weekly"}
-                                   or {"awesomes": true or false}, or both
+    GET  notifications/settings/   {"email", "has_email", "email_confirmed", "awesomes",
+                                    "newsletter", "new_dweets_push", "push_public_key"}
+    POST notifications/settings/   any of these, the others stay as they are:
+                                   {"email": "none", "instantly", "daily" or "weekly",
+                                    "newsletter": "none", "daily", "weekly" or "monthly",
+                                    "awesomes": true or false,
+                                    "new_dweets_push": true or false}
 
     awesomes is whether the user is told of awesomes on their dweets at all.
+    newsletter is how often the user is mailed the top new dweets.
+    new_dweets_push sends a push message for every new dweet, to the browsers
+    of the user that subscribed to push messages.
 
     Notifications are only mailed to an address the user has confirmed. Choosing
     emails with an unconfirmed address saves the choice and sends an email with a
@@ -641,34 +647,41 @@ class NotificationSettingsAPI(APIView):
             'has_email': bool(request.user.email),
             'email_confirmed': bool(settings_of_user and settings_of_user.can_email()),
             'awesomes': settings_of_user.awesomes if settings_of_user else True,
+            'newsletter': (settings_of_user.newsletter if settings_of_user
+                           else NotificationSettings.NONE),
+            'new_dweets_push': bool(settings_of_user and settings_of_user.new_dweets_push),
             'push_public_key': webpush.public_key(),
         })
 
     def post(self, request):
-        awesomes = request.data.get('awesomes')
-        if awesomes is not None and not isinstance(awesomes, bool):
-            raise ValidationError('awesomes must be true or false')
-        email = request.data.get('email')
-        if email is None and awesomes is not None:
-            NotificationSettings.objects.update_or_create(
-                user=request.user, defaults={'awesomes': awesomes})
-            return self.get(request)
-        if email not in dict(NotificationSettings.EMAIL_CHOICES):
+        given = {name: request.data[name]
+                 for name in ('email', 'newsletter', 'awesomes', 'new_dweets_push')
+                 if request.data.get(name) is not None}
+        if not given:
+            raise ValidationError('Nothing to change')
+        for name in ('awesomes', 'new_dweets_push'):
+            if name in given and not isinstance(given[name], bool):
+                raise ValidationError(name + ' must be true or false')
+        if 'email' in given and given['email'] not in dict(NotificationSettings.EMAIL_CHOICES):
             raise ValidationError('email must be none, instantly, daily or weekly')
-        if email != NotificationSettings.NONE and not request.user.email:
+        if ('newsletter' in given
+                and given['newsletter'] not in dict(NotificationSettings.NEWSLETTER_CHOICES)):
+            raise ValidationError('newsletter must be none, daily, weekly or monthly')
+        wants_mail = [given[name] for name in ('email', 'newsletter')
+                      if given.get(name, NotificationSettings.NONE) != NotificationSettings.NONE]
+        if wants_mail and not request.user.email:
             raise ValidationError('Set an email address first')
 
         settings_of_user, _ = NotificationSettings.objects.get_or_create(user=request.user)
-        if awesomes is not None:
-            settings_of_user.awesomes = awesomes
-        if email != settings_of_user.email:
+        if 'email' in given and given['email'] != settings_of_user.email:
             # The emails are about what happens from now on
             newest = Notification.objects.filter(recipient=request.user).first()
             settings_of_user.emailed_up_to = newest.id if newest else 0
             settings_of_user.last_emailed = timezone.now()
-        settings_of_user.email = email
+        for name, value in given.items():
+            setattr(settings_of_user, name, value)
         now = timezone.now()
-        if (email != NotificationSettings.NONE and not settings_of_user.can_email()
+        if (wants_mail and not settings_of_user.can_email()
                 and (settings_of_user.confirmation_sent is None
                      or settings_of_user.confirmation_sent < now - self.CONFIRMATION_EVERY)):
             settings_of_user.confirmation_sent = now
@@ -747,26 +760,37 @@ class DigestUnsubscribeAPI(APIView):
     def page(self, content, status_code=200):
         return HttpResponse(self.PAGE % content, status=status_code)
 
+    SALT = NotificationSettings.UNSUBSCRIBE_SALT
+    FIELD = 'email'
+    WHAT = 'the emails about notifications on Dwitter'
+
     def user_id(self, request):
         return NotificationSettings.user_id_from_unsubscribe_token(
-            request.query_params.get('token', ''))
+            request.query_params.get('token', ''), self.SALT)
 
     def get(self, request):
         if self.user_id(request) is None:
             return self.page('<p>This link is not valid.</p>', 400)
         return self.page(
-            '<p>Stop the emails about notifications on Dwitter?</p>'
+            '<p>Stop %s?</p>'
             '<form method="post"><button style="font-size: 1em; padding: 0.5em 1em">'
-            'Stop the emails</button></form>')
+            'Stop the emails</button></form>' % self.WHAT)
 
     def post(self, request):
         user_id = self.user_id(request)
         if user_id is None:
             return self.page('<p>This link is not valid.</p>', 400)
         NotificationSettings.objects.filter(user_id=user_id).update(
-            email=NotificationSettings.NONE)
-        return self.page('<p>Done. You will get no more emails about notifications. '
+            **{self.FIELD: NotificationSettings.NONE})
+        return self.page('<p>Done. You will get no more of these emails. '
                          'You can switch them on again in your settings.</p>')
+
+
+class NewsletterUnsubscribeAPI(DigestUnsubscribeAPI):
+    """ The same for the newsletter, which is switched off by itself """
+    SALT = NotificationSettings.NEWSLETTER_UNSUBSCRIBE_SALT
+    FIELD = 'newsletter'
+    WHAT = 'the Dwitter newsletter'
 
 
 class ConfirmEmailAPI(DigestUnsubscribeAPI):
@@ -791,7 +815,7 @@ class ConfirmEmailAPI(DigestUnsubscribeAPI):
         if user is None:
             return self.page('<p>This link is not valid, or too old.</p>', 400)
         return self.page(
-            '<p>Send the Dwitter notifications of u/%s to this email address?</p>'
+            '<p>Send the Dwitter emails of u/%s to this email address?</p>'
             '<form method="post"><button style="font-size: 1em; padding: 0.5em 1em">'
             'Yes, this is my address</button></form>' % escape(user.username))
 

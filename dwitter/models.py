@@ -446,11 +446,21 @@ class NotificationSettings(models.Model):
     confirmation_sent = models.DateTimeField(null=True, blank=True)
     # Whether the user is told of awesomes on their dweets, by the bell included
     awesomes = models.BooleanField(default=True)
+    # The newsletter with the top new dweets, to the confirmed address only
+    MONTHLY = 'monthly'
+    NEWSLETTER_CHOICES = [(NONE, 'None'), (DAILY, 'Daily'), (WEEKLY, 'Weekly'),
+                          (MONTHLY, 'Monthly')]
+    newsletter = models.CharField(max_length=10, choices=NEWSLETTER_CHOICES, default=NONE)
+    newsletter_sent = models.DateTimeField(null=True, blank=True)
+    # A push message for every new dweet. Push only: there is no email for this
+    # and nothing is added to the list behind the bell
+    new_dweets_push = models.BooleanField(default=False)
 
     class Meta:
         verbose_name_plural = 'notification settings'
 
     UNSUBSCRIBE_SALT = 'notification-digest-unsubscribe'
+    NEWSLETTER_UNSUBSCRIBE_SALT = 'newsletter-unsubscribe'
     CONFIRM_SALT = 'notification-email-confirm'
     CONFIRM_DAYS = 7
 
@@ -462,6 +472,11 @@ class NotificationSettings(models.Model):
         """ A link that stops the emails without logging in, for the foot of each one """
         return 'https://www.dwitter.net/apiv2beta/notifications/unsubscribe/?token=%s' % (
             signing.dumps(user.id, salt=cls.UNSUBSCRIBE_SALT))
+
+    @classmethod
+    def newsletter_unsubscribe_url(cls, user):
+        return ('https://www.dwitter.net/apiv2beta/notifications/unsubscribe_newsletter/'
+                '?token=%s' % signing.dumps(user.id, salt=cls.NEWSLETTER_UNSUBSCRIBE_SALT))
 
     def can_email(self):
         """ Whether the address of the user is the one they confirmed """
@@ -485,9 +500,9 @@ class NotificationSettings(models.Model):
             return None, None
 
     @classmethod
-    def user_id_from_unsubscribe_token(cls, token):
+    def user_id_from_unsubscribe_token(cls, token, salt=UNSUBSCRIBE_SALT):
         try:
-            return signing.loads(token, salt=cls.UNSUBSCRIBE_SALT)
+            return signing.loads(token, salt=salt)
         except signing.BadSignature:
             return None
 
@@ -546,8 +561,10 @@ def _deliver(notifications):
     """
     if not notifications:
         return
-    pushes = _push_messages(notifications)
-    emails = _instant_emails(notifications)
+    _send_after_response(_instant_emails(notifications), _push_messages(notifications))
+
+
+def _send_after_response(emails, pushes):
     if not pushes and not emails:
         return
 
@@ -672,6 +689,44 @@ def notify_about_remix(sender, instance, created, **kwargs):
         original, Notification.REMIX, Notification.FOLLOWED_REMIX)
     _notify(recipients, instance.author, instance)
     DweetSubscription.follow_after_taking_part(instance.author, original)
+
+
+# A new dweet is pushed to at most this many browsers
+MAX_NEW_DWEET_PUSHES = 500
+
+
+# Connected after notify_about_remix, so that its notifications are there to look at
+@receiver(post_save, sender=Dweet, dispatch_uid="push_new_dweet")
+def push_new_dweet(sender, instance, created, **kwargs):
+    """
+    Push the new dweet to the users who asked to hear of every one. Those who
+    are told of it anyway, because it is a remix of a dweet they follow, are not
+    told twice.
+    """
+    from dwitter import webpush
+
+    if not created or not instance.author_id or instance.deleted:
+        return
+    try:
+        if not webpush.is_configured():
+            return
+        told = Notification.objects.filter(dweet=instance).values('recipient_id')
+        subscriptions = PushSubscription.objects.filter(
+            user__notification_settings__new_dweets_push=True, user__is_active=True,
+        ).exclude(user_id=instance.author_id).exclude(user_id__in=told)
+        message = {
+            'title': 'Dwitter',
+            'body': 'New dweet d/%s by u/%s' % (instance.id, instance.author.username),
+            'url': 'https://www.dwitter.net/d/%s' % instance.id,
+            'tag': 'dweet-%s' % instance.id,
+        }
+        _send_after_response([], [
+            (subscription.id, subscription.endpoint, subscription.p256dh, subscription.auth,
+             message)
+            for subscription in subscriptions[:MAX_NEW_DWEET_PUSHES]
+        ])
+    except Exception:
+        logger.exception('Could not push the new dweet d/%s', instance.id)
 
 
 @receiver(m2m_changed, sender=Dweet.likes.through, dispatch_uid="notify_about_awesomes")
