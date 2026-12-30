@@ -60,6 +60,32 @@ class NotificationDeliveryTestCase(TestCase):
         self.assertEqual(NotificationSettings.objects.get(user=self.author).email, 'none')
         self.assertEqual(APIClient().post(link + 'x').status_code, 400)
 
+    def test_newsletter_is_opt_in_and_comes_once_a_period(self):
+        call_command('send_newsletter')
+        self.assertEqual(len(mail.outbox), 0)
+
+        self.client.post('/apiv2beta/notifications/settings/', {'newsletter': 'weekly'},
+                         format='json')
+        mail.outbox.clear()   # the email that asks to confirm the address
+        call_command('send_newsletter')
+        self.assertEqual(len(mail.outbox), 0)
+        NotificationSettings.objects.update(confirmed_email='author@example.com')
+
+        call_command('send_newsletter')
+        call_command('send_newsletter')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('/d/%d' % self.dweet.id, mail.outbox[0].body)
+
+        # The link in it stops the newsletter, and nothing else
+        self.client.post('/apiv2beta/notifications/settings/', {'email': 'daily'},
+                         format='json')
+        NotificationSettings.objects.update(newsletter_sent=None)
+        APIClient().post(
+            NotificationSettings.newsletter_unsubscribe_url(self.author).split('dwitter.net')[1])
+        call_command('send_newsletter')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(NotificationSettings.objects.get().email, 'daily')
+
     def test_push_goes_only_to_push_services(self):
         private, public = webpush.new_keys()
         browser = {'p256dh': public, 'auth': 'AAAAAAAAAAAAAAAAAAAAAA'}

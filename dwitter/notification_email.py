@@ -62,14 +62,50 @@ def confirmation(user):
         body='\n'.join([
             'Hi u/%s,' % user.username,
             '',
-            'You asked to get your Dwitter notifications by email. To confirm that',
+            'You asked to get emails from Dwitter. To confirm that',
             'this is your address, open this link and press the button:',
             '',
             NotificationSettings.confirm_url(user),
             '',
             'The link works for %d days. If this was not you, ignore this email:' % (
                 NotificationSettings.CONFIRM_DAYS),
-            'no notifications are sent to an address that is not confirmed.',
+            'nothing more is sent to an address that is not confirmed.',
         ]),
         to=[user.email],
+    )
+
+
+def newsletter(user, how_often, dweets):
+    """
+    The email with the top new dweets of the period, best first. A dweet is a
+    line with its awesomes, its author and the start of the author's own first
+    comment, which is what serves as its title.
+    """
+    period = {NotificationSettings.DAILY: 'day', NotificationSettings.WEEKLY: 'week',
+              NotificationSettings.MONTHLY: 'month'}[how_often]
+    lines = ['Hi u/%s,' % user.username, '',
+             'The top new dweets of the last %s:' % period, '']
+    for number, dweet in enumerate(dweets, 1):
+        line = '%d. d/%s by u/%s, %d awesome%s' % (
+            number, dweet.id, dweet.author.username, dweet.awesome_count,
+            '' if dweet.awesome_count == 1 else 's')
+        lines.append(line)
+        if dweet.title:
+            lines.append('   "%s"' % dweet.title)
+        lines += ['   https://www.dwitter.net/d/%s' % dweet.id, '']
+    unsubscribe = NotificationSettings.newsletter_unsubscribe_url(user)
+    lines += [
+        '--',
+        'You get this email because you chose the %s newsletter' % how_often,
+        'in your Dwitter settings: https://www.dwitter.net/u/%s/settings' % user.username,
+        'Stop the newsletter: ' + unsubscribe,
+    ]
+    return EmailMessage(
+        subject='The top new dweets of the last %s' % period,
+        body='\n'.join(lines),
+        to=[user.email],
+        headers={
+            'List-Unsubscribe': '<%s>' % unsubscribe,
+            'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+        },
     )
