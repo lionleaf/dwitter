@@ -4,8 +4,8 @@ import requests
 
 class Webhooks:
     @staticmethod
-    def send_discord_message(message, webhook=None):
-        webhook = webhook or getattr(settings, 'DISCORD_WEBHOOK', None)
+    def post(webhook, message):
+        """ The one place that talks to Discord, so no message gets link previews """
         if not webhook:
             return False  # No discord webhook set up
 
@@ -18,6 +18,10 @@ class Webhooks:
             return (response.status_code == 204)
         except Exception:
             return False  # Fail silently, webhooks will stop rather than breaking the site
+
+    @staticmethod
+    def send_discord_message(message, webhook=None):
+        return Webhooks.post(webhook or getattr(settings, 'DISCORD_WEBHOOK', None), message)
 
     @staticmethod
     def theme_webhook():
@@ -40,15 +44,4 @@ class Webhooks:
 
     @staticmethod
     def send_mod_chat_message(message):
-        if (not hasattr(settings, 'DISCORD_MOD_CHAT_WEBHOOK')):
-            return False  # No discord webhook set up
-
-        try:
-            response = requests.post(settings.DISCORD_MOD_CHAT_WEBHOOK, json={
-                'content': message,
-            })
-
-            # Discord should return the success code 204
-            return (response.status_code == 204)
-        except Exception:
-            return False
+        return Webhooks.post(getattr(settings, 'DISCORD_MOD_CHAT_WEBHOOK', None), message)
